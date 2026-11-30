@@ -2,6 +2,7 @@
 
 import * as React from "react";
 
+import { BASE_PATH, withBasePath } from "@/config/base-path";
 import { useI18n } from "@/i18n/client";
 
 /**
@@ -15,7 +16,7 @@ export function ServiceWorkerRegister() {
     if (process.env.NODE_ENV !== "production" || !("serviceWorker" in navigator)) return;
 
     navigator.serviceWorker
-      .register("/sw.js", { scope: "/" })
+      .register(withBasePath("/sw.js"), { scope: `${BASE_PATH}/` })
       // ให้หน้า /offline ที่เก็บไว้เป็นภาษาปัจจุบันเสมอ
       .then(() => navigator.serviceWorker.ready)
       .then((reg) => reg.active?.postMessage({ type: "refresh-offline" }))

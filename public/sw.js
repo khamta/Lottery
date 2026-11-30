@@ -9,10 +9,11 @@
  *
  * แก้ไฟล์นี้เมื่อไหร่ ให้เพิ่ม VERSION ด้วย เพื่อให้ cache เก่าถูกล้าง
  */
-const VERSION = "v1";
+const VERSION = "v2";
+const BASE_PATH = self.location.pathname.replace(/\/sw\.js$/, "");
 const STATIC_CACHE = `static-${VERSION}`;
 const PAGE_CACHE = `pages-${VERSION}`;
-const OFFLINE_URL = "/offline";
+const OFFLINE_URL = `${BASE_PATH}/offline`;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -58,12 +59,14 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (url.pathname.startsWith("/_next/static/")) {
+  const relPath = BASE_PATH && url.pathname.startsWith(BASE_PATH) ? url.pathname.slice(BASE_PATH.length) : url.pathname;
+
+  if (relPath.startsWith("/_next/static/")) {
     event.respondWith(cacheFirst(request));
     return;
   }
 
-  if (/^\/(icons|fonts|img)\//.test(url.pathname)) {
+  if (/^\/(icons|fonts|img)\//.test(relPath)) {
     event.respondWith(staleWhileRevalidate(request));
   }
 });

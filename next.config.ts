@@ -1,6 +1,11 @@
 import type { NextConfig } from "next";
 
+import { BASE_PATH } from "./src/config/base-path";
+
 const nextConfig: NextConfig = {
+  basePath: BASE_PATH,
+  // IIS มีกฎ redirect /lty → /lty/ — ถ้าให้ Next.js redirect /lty/ → /lty กลับ จะวนลูปไม่จบ
+  skipTrailingSlashRedirect: true,
   reactStrictMode: true,
   typedRoutes: true,
   // เปิด dev จากเครื่องอื่นในวง LAN/WiFi เดียวกัน (bun run dev ฟังที่ 0.0.0.0) — ไม่งั้น HMR / _next ถูกบล็อก
@@ -13,6 +18,10 @@ const nextConfig: NextConfig = {
   },
   images: {
     remotePatterns: [{ protocol: "https", hostname: "**" }],
+  },
+  // เข้าที่ราก (เช่น http://localhost:3000/ หรือ http://<IP>:3002/) → ส่งไป /lty อัตโนมัติ
+  async redirects() {
+    return [{ source: "/", destination: BASE_PATH, basePath: false, permanent: false }];
   },
   // service worker ต้องไม่ถูก cache ไม่งั้นเบราว์เซอร์จะไม่เห็นเวอร์ชันใหม่
   async headers() {

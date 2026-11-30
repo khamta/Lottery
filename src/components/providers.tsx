@@ -8,13 +8,14 @@ import { RouteProgress } from "@/components/shared/route-progress";
 import { MutationOverlay } from "@/components/shared/mutation-overlay";
 import { SplashGate } from "@/components/shared/app-splash";
 import { ServiceWorkerRegister } from "@/components/shared/service-worker";
+import { withBasePath } from "@/config/base-path";
 import { siteConfig } from "@/config/site";
 import { I18nProvider } from "@/i18n/client";
 import type { Locale } from "@/i18n/config";
 
 export function Providers({ locale, children }: { locale: Locale; children: React.ReactNode }) {
   return (
-    <SessionProvider>
+    <SessionProvider basePath={withBasePath("/api/auth")}>
       <I18nProvider locale={locale}>
         <ThemeProvider
           attribute="class"

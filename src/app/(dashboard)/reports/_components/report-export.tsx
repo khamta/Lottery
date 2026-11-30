@@ -9,6 +9,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { withBasePath } from "@/config/base-path";
 import { getTranslations } from "@/i18n/server";
 import { buildQueryString } from "@/lib/query";
 import { reportGroupName, type ReportGroupOption, type ReportView, type TopOption } from "../types";
@@ -39,7 +40,7 @@ export async function ReportExport({
 }) {
   const { t } = await getTranslations();
   const href = (format: "xlsx" | "pdf") =>
-    `/reports/export?${buildQueryString({}, { format, draw: drawId, group: group?.key, view, top })}`;
+    withBasePath(`/reports/export?${buildQueryString({}, { format, draw: drawId, group: group?.key, view, top })}`);
 
   return (
     <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">

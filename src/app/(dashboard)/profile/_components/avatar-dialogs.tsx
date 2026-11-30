@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { UserAvatar } from "@/components/shared/user-avatar";
+import { withBasePath } from "@/config/base-path";
 import { downloadImage } from "@/lib/image";
 import { useI18n } from "@/i18n/client";
 
@@ -34,6 +35,7 @@ export function AvatarViewerDialog({
 }) {
   const { t } = useI18n();
   const [downloading, setDownloading] = React.useState(false);
+  const resolvedSrc = src ? withBasePath(src) : null;
   // ชื่อไฟล์จากชื่อผู้ใช้ (ตัดอักขระที่ใช้ในชื่อไฟล์ไม่ได้ออก)
   const fileName = `profile-${name.replace(/[\\/:*?"<>|\s]+/g, "-").replace(/^-+|-+$/g, "") || "photo"}`;
 
@@ -45,10 +47,10 @@ export function AvatarViewerDialog({
           <DialogDescription className="truncate">{name}</DialogDescription>
         </DialogHeader>
 
-        {src ? (
+        {resolvedSrc ? (
           // eslint-disable-next-line @next/next/no-img-element -- data URL / route ภายใน ไม่ต้องผ่าน next/image
           <img
-            src={src}
+            src={resolvedSrc}
             alt={name}
             className="mx-auto aspect-square w-full max-w-[min(100%,60vh)] rounded-xl border bg-muted object-cover"
           />
@@ -68,12 +70,12 @@ export function AvatarViewerDialog({
           <div className="flex flex-col-reverse gap-2 sm:flex-row">
             <Button
               variant="outline"
-              disabled={!src || downloading}
+              disabled={!resolvedSrc || downloading}
               onClick={async () => {
-                if (!src) return;
+                if (!resolvedSrc) return;
                 setDownloading(true);
                 try {
-                  await downloadImage(src, fileName);
+                  await downloadImage(resolvedSrc, fileName);
                 } finally {
                   setDownloading(false);
                 }

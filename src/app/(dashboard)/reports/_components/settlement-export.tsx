@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { withBasePath } from "@/config/base-path";
 import { useI18n } from "@/i18n/client";
 import { buildQueryString } from "@/lib/query";
 import { DEFAULT_LAO_PAYOUT, DEFAULT_PERCENTS, toAmount, toPayout, toPercent } from "../types";
@@ -70,22 +71,24 @@ export function SettlementExport({
   const percents = { left: toPercent(left, DEFAULT_PERCENTS.left), right: toPercent(right, DEFAULT_PERCENTS.right) };
   const payout = { two: toPayout(lao2, DEFAULT_LAO_PAYOUT.two), three: toPayout(lao3, DEFAULT_LAO_PAYOUT.three) };
   const href = (format: "xlsx" | "pdf") =>
-    `/reports/export?${buildQueryString(
-      {},
-      {
-        format,
-        draw: drawId,
-        group: group?.key,
-        layout: "sheet",
-        date,
-        pl: percents.left,
-        pr: percents.right,
-        owLak: toAmount(owLak) || undefined,
-        owThb: toAmount(owThb) || undefined,
-        lao2: payout.two,
-        lao3: payout.three,
-      },
-    )}`;
+    withBasePath(
+      `/reports/export?${buildQueryString(
+        {},
+        {
+          format,
+          draw: drawId,
+          group: group?.key,
+          layout: "sheet",
+          date,
+          pl: percents.left,
+          pr: percents.right,
+          owLak: toAmount(owLak) || undefined,
+          owThb: toAmount(owThb) || undefined,
+          lao2: payout.two,
+          lao3: payout.three,
+        },
+      )}`,
+    );
   const remember = () => {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(percents));

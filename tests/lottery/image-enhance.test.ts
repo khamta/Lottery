@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import sharp from "sharp";
 
 import { ticketImageUrl } from "@/app/(dashboard)/tickets/types";
+import { withBasePath } from "@/config/base-path";
 import { boldSlipImage, enhanceSlipImage } from "@/lottery/image-enhance";
 import { boldInkPixels, inkKnee, inkTable } from "@/lottery/ink";
 
@@ -135,10 +136,10 @@ describe("boldSlipImage (ปุ่มดูตัวอักษรเข้ม�
 
 describe("ticketImageUrl", () => {
   test("ปกติ = ไฟล์ตามที่เก็บไว้ · bold ต่อท้าย ?bold=1 · original ไม่สน bold", () => {
-    expect(ticketImageUrl("t1")).toBe("/tickets/image/t1");
-    expect(ticketImageUrl("t1", { bold: true })).toBe("/tickets/image/t1?bold=1");
+    expect(ticketImageUrl("t1")).toBe(withBasePath("/tickets/image/t1"));
+    expect(ticketImageUrl("t1", { bold: true })).toBe(withBasePath("/tickets/image/t1?bold=1"));
     const editedAt = new Date(1_000).toISOString();
-    expect(ticketImageUrl("t1", { editedAt, bold: true })).toBe("/tickets/image/t1?v=1000&bold=1");
-    expect(ticketImageUrl("t1", { original: true })).toBe("/tickets/image/t1?original=1");
+    expect(ticketImageUrl("t1", { editedAt, bold: true })).toBe(withBasePath("/tickets/image/t1?v=1000&bold=1"));
+    expect(ticketImageUrl("t1", { original: true })).toBe(withBasePath("/tickets/image/t1?original=1"));
   });
 });

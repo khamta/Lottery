@@ -162,7 +162,7 @@ jobs:
         working-directory: ${{ env.DEPLOY_PATH }}
         run: |
           for i in $(seq 1 30); do
-            if docker compose exec -T app node -e "fetch('http://localhost:3000/login').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))" 2>/dev/null; then
+            if docker compose exec -T app node -e "fetch('http://localhost:3000/lty/login').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))" 2>/dev/null; then
               echo "deployed $APP_IMAGE"
               docker image prune -f
               exit 0

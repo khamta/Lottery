@@ -3,6 +3,7 @@
 import { signOut } from "next-auth/react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { withBasePath } from "@/config/base-path";
 import { useI18n } from "@/i18n/client";
 
 /** ยืนยันก่อนออกจากระบบ — ทุกปุ่ม "ออกจากระบบ" ต้องเปิดกล่องนี้ ห้ามเรียก signOut() ตรง ๆ */
@@ -27,7 +28,7 @@ export function SignOutDialog({
         // (หลัง reverse proxy / docker จะกลายเป็น http://localhost:3010/login)
         // ให้เบราว์เซอร์เปลี่ยนหน้าเองด้วย path สัมพัทธ์ จึงอยู่บนโดเมนจริงที่ผู้ใช้เปิดอยู่เสมอ
         await signOut({ redirect: false });
-        window.location.assign("/login");
+        window.location.assign(withBasePath("/login"));
       }}
     />
   );

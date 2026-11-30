@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import bcrypt from "bcryptjs";
 
+import { BASE_PATH } from "@/config/base-path";
+
 /**
  * เทสต์ action หน้าโปรไฟล์ — แก้ได้เฉพาะบัญชีตัวเอง (id มาจาก session เสมอ)
  * ทุก action เขียนข้อมูลผ่าน `prisma.$transaction(async (tx) => ...)` แล้วเรียก `logAudit` ใน tx เดียวกัน
@@ -108,7 +110,7 @@ describe("updateAvatar", () => {
     const data = db.updates[0].data;
     expect(data.avatarType).toBe("image/png");
     expect(Buffer.isBuffer(data.avatar)).toBe(true);
-    expect(data.image).toMatch(/^\/api\/avatar\/user-1\?v=\d+$/);
+    expect(data.image).toMatch(new RegExp(`^${BASE_PATH}\\/api\\/avatar\\/user-1\\?v=\\d+$`));
     if (result.ok) expect(result.data.image).toBe(data.image as string);
   });
 

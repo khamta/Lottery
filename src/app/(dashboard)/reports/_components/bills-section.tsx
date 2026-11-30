@@ -13,6 +13,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/shared/empty-state";
+import { withBasePath } from "@/config/base-path";
 import { buildQueryString, toRoute } from "@/lib/query";
 import { cn } from "@/lib/utils";
 import { getTranslations } from "@/i18n/server";
@@ -30,7 +31,9 @@ export async function BillsSection({ drawId, ticket }: { drawId: string; ticket?
   const { t, intl } = await getTranslations();
   const groups = await getDrawBills(drawId, ticket);
   const exportHref = (group: (typeof groups)[number], format: "xlsx" | "pdf") =>
-    `/reports/export?${buildQueryString({}, { format, draw: drawId, view: "bills", group: group.kind === "group" ? group.key : NO_GROUP })}`;
+    withBasePath(
+      `/reports/export?${buildQueryString({}, { format, draw: drawId, view: "bills", group: group.kind === "group" ? group.key : NO_GROUP })}`,
+    );
 
   if (groups.length === 0) {
     return <EmptyState title={t("reports.emptyBets")} description={t("reports.emptyBetsDesc")} />;

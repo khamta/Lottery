@@ -1,5 +1,6 @@
 import Image from "next/image";
 
+import { withBasePath } from "@/config/base-path";
 import { cn } from "@/lib/utils";
 
 /**
@@ -13,7 +14,7 @@ import { cn } from "@/lib/utils";
 export function BrandIcon({ className }: { className?: string }) {
   return (
     <Image
-      src="/img/logo-256.png"
+      src={withBasePath("/img/logo-256.png")}
       alt=""
       aria-hidden
       width={128}

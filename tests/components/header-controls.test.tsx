@@ -19,6 +19,7 @@ mock.module("next/image", () => ({
   ),
 }));
 
+const { withBasePath } = await import("@/config/base-path");
 const { ThemeToggle } = await import("@/components/theme-toggle");
 const { LanguageSwitcher } = await import("@/components/layout/language-switcher");
 const { getInitials } = await import("@/components/shared/user-avatar");
@@ -48,7 +49,7 @@ describe("<LanguageSwitcher />", () => {
   test("ปุ่มแสดงธงของภาษาปัจจุบัน (ค่าเริ่มต้น = ลาว)", () => {
     render(<LanguageSwitcher />);
     const flag = screen.getByRole("button").querySelector("img");
-    expect(flag?.getAttribute("src")).toBe("/img/la.png");
+    expect(flag?.getAttribute("src")).toBe(withBasePath("/img/la.png"));
   });
 });
 

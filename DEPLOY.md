@@ -158,30 +158,26 @@ runner (service) ──ออก──► github.com
 
 เหมือน SACDMS: ให้เซิร์ฟเวอร์ที่มีโดเมน/ใบรับรองทำ HTTPS แล้วส่งต่อมาที่ `http://<IP>:3002` (ถ้าอยู่คนละวง ต้อง port-forward
 พอร์ตใหม่ที่ router ด้วย เช่นเดียวกับ `30011 → 3001` ของ SACDMS) แล้วตั้ง `TRUSTED_PROXIES="<IP ของเซิร์ฟเวอร์นั้น>"`
-ใน `/opt/lottery/.env` และ GitHub variable `NEXT_PUBLIC_APP_URL` เป็น URL จริง
+ใน `/opt/lottery/.env` และ GitHub variable `NEXT_PUBLIC_APP_URL` เป็น `https://task-report.sdplao.com/lty`
 
-แอปนี้รัน **ที่รากของโดเมน** (ไม่มี basePath แบบ `/dms` ของ SACDMS) — ใช้ subdomain เช่น `lottery.example.com`
-ถ้าต้องการใต้ path ย่อย (`task-report.sdplao.com/lottery/`) ต้องเพิ่ม basePath ในโค้ดก่อน
+แอปนี้ตั้ง `basePath: "/lty"` (`src/config/base-path.ts`) เพื่อรันใต้ path `/lty/` บนโดเมนเดียวกับระบบอื่น
+(เข้าที่ `https://task-report.sdplao.com/lty/` — เข้าที่ราก `/` บนพอร์ต 3002 โดยตรงก็จะ redirect ไป `/lty` ให้เอง)
 
-ตัวอย่าง nginx:
+ตัวอย่าง IIS URL Rewrite (ส่งต่อ `/lty/*` ไปที่เซิร์ฟเวอร์โดยคง prefix `/lty/` ไว้):
 
-```nginx
-server {
-    listen 443 ssl;
-    server_name lottery.example.com;
-    # ... ssl_certificate ...
-    location / {
-        proxy_pass http://<IP>:<พอร์ต>;
-        proxy_http_version 1.1;
-        # ต้องส่ง Host เดิม — Next.js ตรวจ Origin ของ Server Actions เทียบกับ Host
-        # ไม่ส่ง = ทุกปุ่มบันทึก/ลบจะ error "Invalid Server Actions request"
-        proxy_set_header Host              $host;
-        proxy_set_header X-Forwarded-Host  $host;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
-        client_max_body_size 20m;
-    }
-}
+```xml
+<rule name="LTYSysSlash" stopProcessing="true">
+  <match url="^lty$" />
+  <action type="Redirect" url="/lty/" redirectType="Permanent" />
+</rule>
+<rule name="LtySys" stopProcessing="true">
+  <match url="^lty/(.*)" />
+  <serverVariables>
+    <set name="HTTP_X_FORWARDED_HOST" value="{HTTP_HOST}" />
+    <set name="HTTP_X_FORWARDED_PROTO" value="https" />
+  </serverVariables>
+  <action type="Rewrite" url="http://202.137.134.89:30012/lty/{R:1}" />
+</rule>
 ```
 
 ## งานประจำ

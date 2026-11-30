@@ -1,3 +1,4 @@
+import { withBasePath } from "@/config/base-path";
 import type { DrawStatusValue } from "@/lib/validations/draw";
 import type { TicketSourceValue, TicketStatusValue } from "@/lib/validations/ticket";
 import { ocrModelLabel } from "@/lottery/ai-models";
@@ -167,10 +168,10 @@ export function ticketImageUrl(
   ticketId: string,
   { editedAt = null, original = false, bold = false }: { editedAt?: string | null; original?: boolean; bold?: boolean } = {},
 ) {
-  if (original) return `/tickets/image/${ticketId}?original=1`;
+  if (original) return withBasePath(`/tickets/image/${ticketId}?original=1`);
   const params = new URLSearchParams();
   if (editedAt) params.set("v", String(new Date(editedAt).getTime()));
   if (bold) params.set("bold", "1");
   const query = params.toString();
-  return query ? `/tickets/image/${ticketId}?${query}` : `/tickets/image/${ticketId}`;
+  return withBasePath(query ? `/tickets/image/${ticketId}?${query}` : `/tickets/image/${ticketId}`);
 }

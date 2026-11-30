@@ -1,3 +1,5 @@
+import { withBasePath } from "@/config/base-path";
+
 export const locales = ["th", "lo", "en", "zh"] as const;
 export type Locale = (typeof locales)[number];
 
@@ -13,10 +15,10 @@ export const localeNames: Record<Locale, string> = {
 
 /** ธงประจำภาษา (ไฟล์อยู่ใน public/img) — ใช้ในตัวสลับภาษา */
 export const localeFlags: Record<Locale, string> = {
-  th: "/img/th.jpg",
-  lo: "/img/la.png",
-  en: "/img/en.png",
-  zh: "/img/china.png",
+  th: withBasePath("/img/th.jpg"),
+  lo: withBasePath("/img/la.png"),
+  en: withBasePath("/img/en.png"),
+  zh: withBasePath("/img/china.png"),
 };
 
 /** locale ที่ใช้กับ Intl (วันที่/ตัวเลข/สกุลเงิน) */

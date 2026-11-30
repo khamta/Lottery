@@ -1,3 +1,4 @@
+import { withBasePath } from "@/config/base-path";
 import { AVATAR_DATA_URL, type AVATAR_TYPES } from "@/lib/validations/profile";
 
 /**
@@ -5,7 +6,7 @@ import { AVATAR_DATA_URL, type AVATAR_TYPES } from "@/lib/validations/profile";
  * `?v=` เปลี่ยนทุกครั้งที่อัปโหลดใหม่ จึง cache แบบ immutable ได้
  */
 export function avatarUrl(userId: string, version: number = Date.now()) {
-  return `/api/avatar/${userId}?v=${version}`;
+  return withBasePath(`/api/avatar/${userId}?v=${version}`);
 }
 
 /** แยก data URL → { type, bytes } สำหรับเก็บลงฐานข้อมูล (เรียกหลังผ่าน updateAvatarSchema แล้ว) */

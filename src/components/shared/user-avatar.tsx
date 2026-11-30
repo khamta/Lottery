@@ -1,6 +1,7 @@
 "use client";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { withBasePath } from "@/config/base-path";
 import { cn } from "@/lib/utils";
 
 type UserAvatarProps = {
@@ -25,7 +26,7 @@ export function getInitials(name?: string | null, email?: string | null) {
 export function UserAvatar({ name, email, image, className, fallbackClassName }: UserAvatarProps) {
   return (
     <Avatar className={className}>
-      {image ? <AvatarImage src={image} alt={name ?? ""} className="object-cover" /> : null}
+      {image ? <AvatarImage src={withBasePath(image)} alt={name ?? ""} className="object-cover" /> : null}
       <AvatarFallback className={cn("bg-primary/12 font-semibold text-primary", fallbackClassName)}>
         {getInitials(name, email)}
       </AvatarFallback>

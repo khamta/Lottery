@@ -1,9 +1,12 @@
 import type { NextAuthConfig } from "next-auth";
 
+import { withBasePath } from "@/config/base-path";
+
 /**
  * ส่วนที่ edge runtime (middleware) ใช้ได้ — ห้าม import prisma/bcrypt ที่นี่
  */
 export const authConfig = {
+  basePath: withBasePath("/api/auth"),
   pages: {
     signIn: "/login",
     error: "/login",
@@ -21,7 +24,10 @@ export const authConfig = {
         pathname.startsWith("/profile");
 
       if (isAuthPage && isLoggedIn) {
-        return Response.redirect(new URL("/dashboard", request.nextUrl));
+        const url = request.nextUrl.clone();
+        url.pathname = "/dashboard";
+        url.search = "";
+        return Response.redirect(url);
       }
       if (isProtected && !isLoggedIn) return false;
       return true;

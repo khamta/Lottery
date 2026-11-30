@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { ImageResponse } from "next/og";
 
+import { withBasePath } from "@/config/base-path";
 import { siteConfig } from "@/config/site";
 
 /** โลโก้จริงของแอป (siteConfig.pwa.logo) เป็น data URI — อ่านครั้งเดียว ใช้ซ้ำทุกขนาด */
@@ -114,7 +115,7 @@ export const splashScreens: Record<string, SplashSpec> = Object.fromEntries(
 
 /** สำหรับ metadata.appleWebApp.startupImage ใน layout */
 export const appleStartupImages = Object.entries(splashScreens).map(([name, { media }]) => ({
-  url: `/splash/${name}`,
+  url: withBasePath(`/splash/${name}`),
   media,
 }));
 
