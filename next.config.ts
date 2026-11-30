@@ -4,8 +4,6 @@ import { BASE_PATH } from "./src/config/base-path";
 
 const nextConfig: NextConfig = {
   basePath: BASE_PATH,
-  // IIS มีกฎ redirect /lty → /lty/ — ถ้าให้ Next.js redirect /lty/ → /lty กลับ จะวนลูปไม่จบ
-  skipTrailingSlashRedirect: true,
   reactStrictMode: true,
   typedRoutes: true,
   // เปิด dev จากเครื่องอื่นในวง LAN/WiFi เดียวกัน (bun run dev ฟังที่ 0.0.0.0) — ไม่งั้น HMR / _next ถูกบล็อก

@@ -13,6 +13,10 @@
 
 {$APP_SITE} {
 	encode zstd gzip
+	# IIS มีกฎ redirect /lty → /lty/ จึงส่ง /lty/ เข้ามา — rewrite ภายในเป็น /lty ให้ Next.js รับตรง ๆ
+	# เพื่อไม่ให้ Next.js redirect /lty/ → /lty กลับไปวนลูปกับ IIS
+	@ltyRoot path /lty/
+	rewrite @ltyRoot /lty
 	# แอปใน container ฟังพอร์ต 3000 เสมอ (3002 คือพอร์ตที่ browser ใช้ ตั้งใน APP_SITE)
 	reverse_proxy app:3000
 }
