@@ -36,6 +36,7 @@ import makeWASocket, {
   DisconnectReason,
   downloadMediaMessage,
   fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   isPnUser,
   jidDecode,
   jidNormalizedUser,
@@ -414,6 +415,14 @@ async function syncGroups(session: Session) {
 
 // ------------------------------------------------------------------ เชื่อมต่อ / ตัดการเชื่อมต่อ
 
+/** ดึงเลขเวอร์ชัน WhatsApp Web ล่าสุดจาก web.whatsapp.com ก่อน (กัน 405 เมื่อฝั่ง Baileys ยังไม่อัปเดต) — ไม่ได้ค่อยถอยไปใช้ Baileys */
+async function resolveWaVersion() {
+  const waWeb = await fetchLatestWaWebVersion();
+  if (waWeb.isLatest) return waWeb.version;
+  const baileys = await fetchLatestBaileysVersion();
+  return baileys.version;
+}
+
 async function start(account: { id: string; name: string; pairingPhone: string | null }) {
   if (sessions.has(account.id) || starting.has(account.id)) return;
   starting.add(account.id);
@@ -424,7 +433,7 @@ async function start(account: { id: string; name: string; pairingPhone: string |
     // โหลดการผูกกลุ่มก่อนต่อ — ข้อความค้างส่ง (append) มาถึงทันทีที่ต่อติด ก่อนวงรอบหลักรอบถัดไป
     const groups = await loadGroupMap([account.id]);
     const { state, saveCreds } = await useMultiFileAuthState(authDir(account.id));
-    const { version } = await fetchLatestBaileysVersion();
+    const version = await resolveWaVersion();
     const sock = makeWASocket({
       version,
       // cache กุญแจไว้ในหน่วยความจำ: อ่าน/เขียนไฟล์ทุกข้อความช้าและเสี่ยงอ่านกุญแจเก่าเมื่อข้อความเข้าติด ๆ กัน
@@ -448,7 +457,7 @@ async function start(account: { id: string; name: string; pairingPhone: string |
     let pairingRequested = false;
 
     await report(account.id, { status: "STARTING", qr: null, pairingCode: null, lastError: null });
-    log(`[${label}] เริ่มเชื่อมต่อ`);
+    log(`[${label}] เริ่มเชื่อมต่อ (WA v${version.join(".")})`);
 
     sock.ev.on("creds.update", saveCreds);
 
