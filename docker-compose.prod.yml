@@ -17,7 +17,7 @@ name: lottery
 x-app: &app
   image: ${APP_IMAGE:-ghcr.io/khamta/lottery:latest}
   environment: &app-env
-    DATABASE_URL: postgresql://${POSTGRES_USER:-lottery}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db:5432/${POSTGRES_DB:-lottery}?schema=public
+    DATABASE_URL: postgresql://${POSTGRES_USER:-lottery}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db:5432/${POSTGRES_DB:-lottery}?schema=public&sslmode=disable
     TZ: Asia/Vientiane
     # Ollama Cloud — เว็บเช็กว่ารุ่นไหนใช้ฟรีได้ (ป้ายในหน้าแม่หวย) · บอทใช้อ่านรูปโพย
     OLLAMA_API_KEY: ${OLLAMA_API_KEY:-}
@@ -123,7 +123,7 @@ services:
     container_name: lottery-studio
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-lottery}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db:5432/${POSTGRES_DB:-lottery}?schema=public
+      DATABASE_URL: postgresql://${POSTGRES_USER:-lottery}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db:5432/${POSTGRES_DB:-lottery}?schema=public&sslmode=disable
     command: ["node_modules/.bin/prisma", "studio", "--port", "5555", "--hostname", "0.0.0.0", "--browser", "none"]
     depends_on:
       migrate:

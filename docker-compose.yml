@@ -21,7 +21,7 @@ x-app: &app
       NEXT_PUBLIC_APP_URL: ${DOCKER_APP_URL:-http://localhost:3010}
       NEXT_PUBLIC_TIME_ZONE: ${NEXT_PUBLIC_TIME_ZONE:-Asia/Vientiane}
   environment: &app-env
-    DATABASE_URL: postgresql://postgres:postgres@db:5432/lottery_db?schema=public
+    DATABASE_URL: postgresql://postgres:postgres@db:5432/lottery_db?schema=public&sslmode=disable
     TZ: Asia/Vientiane
     # Ollama Cloud — เว็บเช็กว่ารุ่นไหนใช้ฟรีได้ (ป้ายในหน้าแม่หวย) · บอทใช้อ่านรูปโพย
     OLLAMA_API_KEY: ${OLLAMA_API_KEY:-}
