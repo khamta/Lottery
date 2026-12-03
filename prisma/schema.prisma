@@ -324,7 +324,7 @@ model Customer {
 model Ticket {
   id         String       @id @default(cuid())
   drawId     String
-  draw       Draw         @relation(fields: [drawId], references: [id], onDelete: Restrict)
+  draw       Draw         @relation(fields: [drawId], references: [id], onDelete: Cascade)
   customerId String?
   customer   Customer?    @relation(fields: [customerId], references: [id], onDelete: SetNull)
   source     TicketSource @default(MANUAL)
@@ -451,7 +451,7 @@ model Bet {
   ticketId String
   ticket   Ticket      @relation(fields: [ticketId], references: [id], onDelete: Cascade)
   drawId   String
-  draw     Draw        @relation(fields: [drawId], references: [id], onDelete: Restrict)
+  draw     Draw        @relation(fields: [drawId], references: [id], onDelete: Cascade)
   /// เก็บเป็นข้อความเพื่อคงศูนย์นำหน้า เช่น "06"
   number   String
   digits   Int
