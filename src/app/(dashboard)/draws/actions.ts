@@ -152,20 +152,34 @@ export const setDrawStatus = createAction(
   { successMessage: "draws.statusChanged" },
 );
 
+/** ลบไฟล์รูปโพยบนดิสก์ทีละชุดเพื่อไม่ให้เปิดไฟล์พร้อมกันมากเกินไป */
+async function removeImagesInBatches(imagePaths: string[]) {
+  for (let i = 0; i < imagePaths.length; i += 50) {
+    await Promise.all(imagePaths.slice(i, i + 50).map((path) => removeTicketImage(path).catch(() => undefined)));
+  }
+}
+
 export const deleteDraw = createAction(
   deleteDrawSchema,
   async ({ id }) => {
     const user = await requireUser();
     const dealerId = await requireDealerId(user.id);
 
-    await prisma.$transaction(async (tx) => {
+    const { imagePaths } = await prisma.$transaction(async (tx) => {
       const draw = await tx.draw.findFirst({ where: { id, dealerId }, select: { id: true } });
       if (!draw) throw new Error("draws.notFound");
 
-      // งวดที่มีโพยแล้วห้ามลบ — ต้องลบโพยเองก่อน กันยอดหายทั้งงวดจากการกดพลาด
-      const tickets = await tx.ticket.count({ where: { drawId: id } });
-      if (tickets > 0) throw new Error("draws.hasTickets");
+      const images = await tx.ticketImage.findMany({
+        where: { ticket: { drawId: id } },
+        select: { path: true, originalPath: true },
+      });
+      const imagePaths = [
+        ...new Set(images.flatMap((img) => [img.path, img.originalPath].filter((p): p is string => Boolean(p)))),
+      ];
 
+      // ลบรายการแทงและโพยทั้งหมดในงวดออกจาก DB (ticket_images และ ticket_reads ถูกลบตาม cascade ของ Ticket)
+      const { count: bets } = await tx.bet.deleteMany({ where: { drawId: id } });
+      const { count: tickets } = await tx.ticket.deleteMany({ where: { drawId: id } });
       const before = await tx.draw.delete({ where: { id } });
 
       await logAudit(tx, {
@@ -173,12 +187,17 @@ export const deleteDraw = createAction(
         entity: "Draw",
         entityId: before.id,
         summary: before.name,
-        before,
+        before: { ...before, tickets, bets, images: images.length },
         user,
       });
+
+      return { imagePaths };
     });
 
+    await removeImagesInBatches(imagePaths);
+
     revalidateDraws();
+    revalidatePath("/customers");
     return { id };
   },
   { successMessage: "draws.deleted" },
@@ -224,10 +243,7 @@ export const clearDrawData = createAction(
       return { deleted: { tickets, bets, images: images.length }, imagePaths };
     });
 
-    // ลบไฟล์รูปโพยบนดิสก์หลัง transaction สำเร็จ ทีละชุดเพื่อไม่ให้เปิดไฟล์พร้อมกันมากเกินไป
-    for (let i = 0; i < imagePaths.length; i += 50) {
-      await Promise.all(imagePaths.slice(i, i + 50).map((path) => removeTicketImage(path).catch(() => undefined)));
-    }
+    await removeImagesInBatches(imagePaths);
 
     revalidateDraws();
     revalidatePath("/customers");

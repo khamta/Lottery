@@ -146,7 +146,14 @@ export function DrawsView({ page, closeTimes }: { page: Paginated<DrawRow>; clos
         open={!!deleting}
         onOpenChange={(open) => !open && setDeleting(null)}
         title={t("draws.deleteTitle")}
-        description={t("draws.deleteDesc", { name: deleting?.name ?? "" })}
+        description={
+          (deleting?.ticketCount ?? 0) > 0
+            ? t("draws.deleteWithDataDesc", {
+                name: deleting?.name ?? "",
+                count: formatNumber(deleting?.ticketCount ?? 0, intl),
+              })
+            : t("draws.deleteDesc", { name: deleting?.name ?? "" })
+        }
         confirmText={t("draws.deleteConfirm")}
         onConfirm={() => {
           if (deleting) handleDelete(deleting);

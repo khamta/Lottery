@@ -415,18 +415,32 @@ describe("deleteDraw", () => {
     expect(db.auditRows[0]).toMatchObject({ action: "DELETE", entity: "Draw", entityId: id, userId: "user-1" });
   });
 
-  test("งวดที่มีโพยแล้ว ลบไม่ได้", async () => {
+  test("งวดที่มีโพยและรายการแทง ลบได้พร้อมลบโพย รายการแทง และไฟล์รูปทั้งหมดออกจาก DB และดิสก์", async () => {
     const created = await createDraw(valid);
     const id = created.ok ? created.data.id : "";
     db.auditRows = [];
     db.ticketCount = 3;
+    db.betCount = 15;
+    db.ticketImages = [
+      { path: "tickets/2026-09/x.jpg", originalPath: "tickets/2026-09/x-orig.jpg" },
+      { path: "tickets/2026-09/y.jpg", originalPath: null },
+    ];
+    revalidated.length = 0;
 
     const result = await deleteDraw({ id });
 
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.message).toBe("draws.hasTickets");
-    expect(db.draws.has(id)).toBe(true);
-    expect(db.auditRows).toHaveLength(0);
+    expect(result.ok).toBe(true);
+    expect(db.draws.has(id)).toBe(false);
+    expect(db.deletedBetsDrawIds).toEqual([id]);
+    expect(db.deletedTicketsDrawIds).toEqual([id]);
+    expect(db.removedImagePaths).toEqual([
+      "tickets/2026-09/x.jpg",
+      "tickets/2026-09/x-orig.jpg",
+      "tickets/2026-09/y.jpg",
+    ]);
+    expect(db.auditRows).toHaveLength(1);
+    expect(db.auditRows[0]).toMatchObject({ action: "DELETE", entity: "Draw", entityId: id, userId: "user-1" });
+    expect(revalidated).toEqual(expect.arrayContaining(["/draws", "/tickets", "/reports", "/dashboard", "/customers"]));
   });
 
   test("id ว่าง → VALIDATION", async () => {
