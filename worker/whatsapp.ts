@@ -62,6 +62,11 @@ import {
   type IngestResult,
   type MessageSender,
 } from "@/lottery/ingest";
+import {
+  AUDIT_LOG_RETENTION_DAYS,
+  AUDIT_PRUNE_INTERVAL_MS,
+  pruneOldAuditLogs,
+} from "@/lottery/audit-cleanup";
 import { closeExpiredDraws } from "@/lottery/draw-close";
 import { enqueueOcr, resumeOcr } from "./ocr";
 
@@ -354,6 +359,11 @@ async function sweepImages() {
     return new Set(rows.flatMap((row) => [row.path, row.originalPath]).filter((path): path is string => !!path));
   });
   if (removed > 0) log(`ลบไฟล์รูปโพยที่ไม่มีโพยแล้ว ${removed} ไฟล์`);
+}
+
+async function pruneAuditLogs() {
+  const removed = await pruneOldAuditLogs(prisma);
+  if (removed > 0) log(`ลบประวัติการใช้งานที่เก่ากว่า ${AUDIT_LOG_RETENTION_DAYS} วันแล้ว ${removed} รายการ`);
 }
 
 // ------------------------------------------------------------------ กลุ่ม
@@ -702,3 +712,7 @@ await resumeOcr(log).catch((error) => console.error("[OCR] อ่านราย
 const sweep = () => sweepImages().catch((error) => console.error("ลบไฟล์รูปโพยที่ไม่มีโพยแล้วไม่สำเร็จ", error));
 void sweep();
 setInterval(sweep, IMAGE_SWEEP_MS);
+
+const pruneAudit = () => pruneAuditLogs().catch((error) => console.error("ลบประวัติการใช้งานเก่าไม่สำเร็จ", error));
+void pruneAudit();
+setInterval(pruneAudit, AUDIT_PRUNE_INTERVAL_MS);

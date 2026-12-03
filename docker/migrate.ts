@@ -11,6 +11,7 @@
 import { $ } from "bun";
 import { PrismaClient } from "@prisma/client";
 
+import { AUDIT_LOG_RETENTION_DAYS, pruneOldAuditLogs } from "@/lottery/audit-cleanup";
 import { saveTicketImage, UPLOAD_ROOT } from "@/lottery/image-store";
 
 const prisma = new PrismaClient();
@@ -35,6 +36,15 @@ async function main() {
   }
 
   await moveImagesToFiles();
+
+  const pruned = await pruneOldAuditLogs(prisma);
+  if (pruned > 0) {
+    console.log(`ลบประวัติการใช้งานที่เก่ากว่า ${AUDIT_LOG_RETENTION_DAYS} วันแล้ว ${pruned} รายการ`);
+    // คืนพื้นที่ดิสก์ให้ OS ทันทีหลังลบข้อมูลค้างเก่า (รันช่วง migrate ก่อน app/worker เริ่ม จึงไม่ติด lock)
+    await prisma.$executeRawUnsafe('VACUUM FULL "audit_logs"').catch((error) => {
+      console.error("VACUUM FULL audit_logs ไม่สำเร็จ (ไม่กระทบการทำงาน)", error);
+    });
+  }
 }
 
 /**

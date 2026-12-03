@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Banknote, ClipboardCheck, Coins, ReceiptText, TriangleAlert } from "lucide-react";
 
 import { prisma } from "@/lib/prisma";
+import { maybePruneAuditLogs } from "@/lottery/audit-cleanup";
 import { closeExpiredDraws } from "@/lottery/draw-close";
 import { requireUser } from "@/lib/auth";
 import { HEARTBEAT_MS, onlineSince } from "@/lib/presence";
@@ -41,6 +42,8 @@ export default async function DashboardPage() {
   const dealerId = current?.id ?? "";
   // งวดที่เลยเวลาออกผลแล้วปิดรับก่อนแสดง (เผื่อบอทไม่ได้ทำงานอยู่)
   if (current) await closeExpiredDraws(prisma, { dealerId });
+  // ลบประวัติการใช้งานที่เก่ากว่า 7 วันวันละครั้ง (เผื่อบอทไม่ได้ทำงานอยู่)
+  await maybePruneAuditLogs(prisma).catch((error) => console.error("[audit-cleanup] failed to prune old audit logs", error));
 
   const [openDraw, latestDraw, onlineUsers, onlineTotal] = await Promise.all([
     prisma.draw.findFirst({
