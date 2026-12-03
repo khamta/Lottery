@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 /**
  * เทสต์ server action ของ module draws — mock prisma / auth / next-cache ไว้ก่อน import ตัว action
@@ -114,11 +117,20 @@ mock.module("@/lottery/dealer", () => ({
   },
 }));
 
+// คืนค่าโมดูล image-store เดิมหลังจบไฟล์นี้ เพื่อไม่ให้ mock รั่วไปกระทบไฟล์เทสต์อื่น (เช่น ticket-actions.test.ts)
+process.env.UPLOAD_DIR ??= await mkdtemp(join(tmpdir(), "uploads-draws-"));
+const realImageStore = { ...(await import("@/lottery/image-store")) };
+
 mock.module("@/lottery/image-store", () => ({
+  ...realImageStore,
   removeTicketImage: async (path: string) => {
     db.removedImagePaths.push(path);
   },
 }));
+
+afterAll(() => {
+  mock.module("@/lottery/image-store", () => realImageStore);
+});
 
 mock.module("next/cache", () => ({
   revalidatePath: (path: string) => {
