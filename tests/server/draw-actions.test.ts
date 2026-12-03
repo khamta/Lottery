@@ -7,6 +7,11 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 const db = {
   draws: new Map<string, Record<string, unknown>>(),
   ticketCount: 0,
+  betCount: 0,
+  ticketImages: [] as { path: string | null; originalPath: string | null }[],
+  deletedTicketsDrawIds: [] as string[],
+  deletedBetsDrawIds: [] as string[],
+  removedImagePaths: [] as string[],
   auditRows: [] as Record<string, unknown>[],
   throwOnCreate: null as unknown,
 };
@@ -57,6 +62,23 @@ const tx = {
   },
   ticket: {
     count: async () => db.ticketCount,
+    deleteMany: async ({ where }: { where: { drawId: string } }) => {
+      db.deletedTicketsDrawIds.push(where.drawId);
+      const count = db.ticketCount;
+      db.ticketCount = 0;
+      return { count };
+    },
+  },
+  bet: {
+    deleteMany: async ({ where }: { where: { drawId: string } }) => {
+      db.deletedBetsDrawIds.push(where.drawId);
+      const count = db.betCount;
+      db.betCount = 0;
+      return { count };
+    },
+  },
+  ticketImage: {
+    findMany: async () => db.ticketImages,
   },
   auditLog: {
     create: async ({ data }: { data: Record<string, unknown> }) => {
@@ -92,13 +114,21 @@ mock.module("@/lottery/dealer", () => ({
   },
 }));
 
+mock.module("@/lottery/image-store", () => ({
+  removeTicketImage: async (path: string) => {
+    db.removedImagePaths.push(path);
+  },
+}));
+
 mock.module("next/cache", () => ({
   revalidatePath: (path: string) => {
     revalidated.push(path);
   },
 }));
 
-const { createDraw, updateDraw, setDrawStatus, deleteDraw } = await import("@/app/(dashboard)/draws/actions");
+const { createDraw, updateDraw, setDrawStatus, deleteDraw, clearDrawData } = await import(
+  "@/app/(dashboard)/draws/actions"
+);
 
 const valid = {
   name: "งวด 30/09/2026",
@@ -116,6 +146,11 @@ async function created(input: Parameters<typeof createDraw>[0] = valid) {
 beforeEach(() => {
   db.draws.clear();
   db.ticketCount = 0;
+  db.betCount = 0;
+  db.ticketImages = [];
+  db.deletedTicketsDrawIds = [];
+  db.deletedBetsDrawIds = [];
+  db.removedImagePaths = [];
   db.auditRows = [];
   db.throwOnCreate = null;
   revalidated.length = 0;
@@ -386,5 +421,90 @@ describe("deleteDraw", () => {
     const result = await deleteDraw({ id: "" });
     expect(result.ok).toBe(false);
     expect(db.auditRows).toHaveLength(0);
+  });
+});
+
+describe("clearDrawData", () => {
+  test("ลบโพย รายการแทง และไฟล์รูปทั้งหมดในงวด (รวมงวดที่ออกผลแล้ว) คงตัวงวดไว้ และเขียน audit log", async () => {
+    const id = await created({ ...valid, topResult: "243", bottomResult: "72" });
+    db.ticketCount = 12;
+    db.betCount = 48;
+    db.ticketImages = [
+      { path: "tickets/2026-09/a.jpg", originalPath: "tickets/2026-09/a-orig.jpg" },
+      { path: "tickets/2026-09/b.jpg", originalPath: null },
+      { path: "tickets/2026-09/b.jpg", originalPath: null },
+    ];
+    revalidated.length = 0;
+
+    const result = await clearDrawData({ id });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.data).toEqual({ id, tickets: 12, bets: 48, images: 3 });
+    }
+    expect(db.draws.has(id)).toBe(true);
+    expect(db.deletedBetsDrawIds).toEqual([id]);
+    expect(db.deletedTicketsDrawIds).toEqual([id]);
+    expect(db.removedImagePaths).toEqual([
+      "tickets/2026-09/a.jpg",
+      "tickets/2026-09/a-orig.jpg",
+      "tickets/2026-09/b.jpg",
+    ]);
+    expect(db.auditRows).toHaveLength(1);
+    expect(db.auditRows[0]).toMatchObject({
+      action: "DELETE",
+      entity: "Draw",
+      entityId: id,
+      summary: valid.name,
+      userId: "user-1",
+      changes: {
+        tickets: { from: 12 },
+        bets: { from: 48 },
+        images: { from: 3 },
+      },
+    });
+    expect(revalidated).toEqual(expect.arrayContaining(["/draws", "/tickets", "/reports", "/dashboard", "/customers"]));
+  });
+
+  test("งวดที่ไม่มีข้อมูลโพยเลย → draws.noDataToClear ไม่เขียน audit log", async () => {
+    const id = await created();
+
+    const result = await clearDrawData({ id });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.message).toBe("draws.noDataToClear");
+    expect(db.auditRows).toHaveLength(0);
+    expect(db.removedImagePaths).toEqual([]);
+  });
+
+  test("งวดของแม่หวยอื่น → draws.notFound ไม่ลบข้อมูล", async () => {
+    const id = await created();
+    db.ticketCount = 5;
+    db.betCount = 10;
+    currentDealerId = "dealer-2";
+
+    const result = await clearDrawData({ id });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.message).toBe("draws.notFound");
+    expect(db.deletedTicketsDrawIds).toEqual([]);
+    expect(db.deletedBetsDrawIds).toEqual([]);
+    expect(db.auditRows).toHaveLength(0);
+  });
+
+  test("ยังไม่ login → UNAUTHORIZED", async () => {
+    const id = await created();
+    currentUser = null;
+
+    const result = await clearDrawData({ id });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.code).toBe("UNAUTHORIZED");
+  });
+
+  test("id ว่าง → VALIDATION", async () => {
+    const result = await clearDrawData({ id: "" });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.code).toBe("VALIDATION");
   });
 });

@@ -48,6 +48,8 @@ export const updateDrawSchema = drawFields
   .extend({ id: z.string().min(1, "validation.required") })
   .superRefine(requireResultPair);
 export const deleteDrawSchema = z.object({ id: z.string().min(1, "validation.required") });
+/** ลบโพย รายการแทง และรูปภาพทั้งหมดในงวดออกจากฐานข้อมูลจริงเพื่อคืนพื้นที่ */
+export const clearDrawDataSchema = z.object({ id: z.string().min(1, "validation.required") });
 /** ปิดรับ / เปิดรับอีกครั้ง — งวดที่ออกผลแล้วเปลี่ยนด้วยการแก้เลขที่ออกเท่านั้น */
 export const setDrawStatusSchema = z.object({
   id: z.string().min(1, "validation.required"),

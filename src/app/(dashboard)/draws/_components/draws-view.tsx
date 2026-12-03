@@ -11,7 +11,8 @@ import { useI18n } from "@/i18n/client";
 import type { DrawInput } from "@/lib/validations/draw";
 import type { Paginated } from "@/types";
 import { nextDrawStatus } from "@/lottery/draw-status";
-import { createDraw, deleteDraw, setDrawStatus, updateDraw } from "../actions";
+import { formatNumber } from "@/lottery/format";
+import { clearDrawData, createDraw, deleteDraw, setDrawStatus, updateDraw } from "../actions";
 import type { CloseTimes, DrawRow } from "../types";
 import { getDrawColumns } from "./columns";
 import { DrawDialog } from "./draw-dialog";
@@ -22,6 +23,7 @@ export function DrawsView({ page, closeTimes }: { page: Paginated<DrawRow>; clos
 
   const [editing, setEditing] = React.useState<DrawRow | null>(null);
   const [formOpen, setFormOpen] = React.useState(false);
+  const [clearing, setClearing] = React.useState<DrawRow | null>(null);
   const [deleting, setDeleting] = React.useState<DrawRow | null>(null);
 
   const columns = React.useMemo(
@@ -39,6 +41,7 @@ export function DrawsView({ page, closeTimes }: { page: Paginated<DrawRow>; clos
             patch: { type: "update", item: { ...row, status, updatedAt: new Date().toISOString() } },
             action: () => setDrawStatus({ id: row.id, status }),
           }),
+        onClearData: (row) => setClearing(row),
         onDelete: (row) => setDeleting(row),
       }),
     [t, intl, mutate],
@@ -80,6 +83,14 @@ export function DrawsView({ page, closeTimes }: { page: Paginated<DrawRow>; clos
     setFormOpen(false); // ปิดทันที ไม่รอ database
   }
 
+  function handleClearData(row: DrawRow) {
+    mutate({
+      patch: { type: "update", item: { ...row, ticketCount: 0, updatedAt: new Date().toISOString() } },
+      action: () => clearDrawData({ id: row.id }),
+    });
+    setClearing(null);
+  }
+
   function handleDelete(row: DrawRow) {
     mutate({
       patch: { type: "delete", id: row.id },
@@ -115,6 +126,20 @@ export function DrawsView({ page, closeTimes }: { page: Paginated<DrawRow>; clos
         draw={editing}
         closeTimes={closeTimes}
         onSubmit={handleSave}
+      />
+
+      <ConfirmDialog
+        open={!!clearing}
+        onOpenChange={(open) => !open && setClearing(null)}
+        title={t("draws.clearDataTitle")}
+        description={t("draws.clearDataDesc", {
+          name: clearing?.name ?? "",
+          count: formatNumber(clearing?.ticketCount ?? 0, intl),
+        })}
+        confirmText={t("draws.clearDataConfirm")}
+        onConfirm={() => {
+          if (clearing) handleClearData(clearing);
+        }}
       />
 
       <ConfirmDialog

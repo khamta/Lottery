@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { ColumnDef } from "@tanstack/react-table";
-import { ChartColumn, EllipsisVertical, Lock, LockOpen, Pencil, Trash2 } from "lucide-react";
+import { ChartColumn, EllipsisVertical, Eraser, Lock, LockOpen, Pencil, Trash2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -27,6 +27,8 @@ type ColumnOptions = {
   onEdit: (row: DrawRow) => void;
   /** ปิดรับ / เปิดรับอีกครั้ง — งวดที่ออกผลแล้วไม่มีตัวเลือกนี้ */
   onSetStatus: (row: DrawRow, status: "OPEN" | "CLOSED") => void;
+  /** ลบโพย รายการแทง และรูปภาพทั้งหมดในงวดออกจากฐานข้อมูลจริง */
+  onClearData: (row: DrawRow) => void;
   onDelete: (row: DrawRow) => void;
 };
 
@@ -36,7 +38,7 @@ const statusVariant = {
   SETTLED: "secondary",
 } as const;
 
-export function getDrawColumns({ t, intl, onEdit, onSetStatus, onDelete }: ColumnOptions): ColumnDef<DrawRow>[] {
+export function getDrawColumns({ t, intl, onEdit, onSetStatus, onClearData, onDelete }: ColumnOptions): ColumnDef<DrawRow>[] {
   return [
     {
       id: "name",
@@ -128,6 +130,11 @@ export function getDrawColumns({ t, intl, onEdit, onSetStatus, onDelete }: Colum
               ) : row.original.status === "CLOSED" ? (
                 <DropdownMenuItem onClick={() => onSetStatus(row.original, "OPEN")}>
                   <LockOpen /> {t("draws.reopen")}
+                </DropdownMenuItem>
+              ) : null}
+              {row.original.ticketCount > 0 ? (
+                <DropdownMenuItem variant="destructive" onClick={() => onClearData(row.original)}>
+                  <Eraser /> {t("draws.clearData")}
                 </DropdownMenuItem>
               ) : null}
               <DropdownMenuItem variant="destructive" onClick={() => onDelete(row.original)}>
