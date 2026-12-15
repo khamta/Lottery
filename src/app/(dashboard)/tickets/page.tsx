@@ -62,7 +62,7 @@ export default async function TicketsPage({ searchParams }: PageProps) {
   const [draws, customers, rules, dealerSettings] = await Promise.all([
     prisma.draw.findMany({
       where: { dealerId: current.id },
-      orderBy: { drawDate: "desc" },
+      orderBy: [{ drawDate: "desc" }, { createdAt: "desc" }],
       take: DRAW_OPTIONS,
       select: { id: true, name: true, status: true, lottery: true },
     }),
@@ -76,7 +76,7 @@ export default async function TicketsPage({ searchParams }: PageProps) {
     prisma.dealer.findUniqueOrThrow({ where: { id: current.id }, select: { aiAutoCount: true } }),
   ]);
 
-  // ตัวกรองจาก URL (?draw=<id>|all&status=REVIEW) — ไม่ระบุงวด = งวดที่เปิดรับล่าสุด · ไฟล์ส่งออกใช้ชุดเดียวกัน
+  // ตัวกรองจาก URL (?draw=<id>&status=REVIEW) — ไม่ระบุงวด = งวดล่าสุด (ยังไม่จำจนกว่าจะเปลี่ยนงวดเอง)
   const filters = readTicketFilters(raw, draws);
 
   // กลุ่มของงวดนี้ + จำนวนที่ยังไม่ได้ดู — แสดงทีละกลุ่ม (ไม่ระบุ = กลุ่มที่มีโพยล่าสุด) เลือกหลายกลุ่มรวมกันได้
@@ -90,9 +90,12 @@ export default async function TicketsPage({ searchParams }: PageProps) {
   filters.groups = resolveGroups(readGroupParam(raw), groupOptions);
 
   // เขียนกลุ่มที่แสดงจริงลง URL เสมอ (+ ตัวกรองที่จำไว้) — โพยใหม่จากกลุ่มอื่นเข้ามาแล้ว refresh จะไม่สลับกลุ่มเอง
+  // ถ้างวดใน URL/cookie ใช้ไม่ได้ (เช่น "all" เก่า หรือถูกลบไปแล้ว) ล้างออกเพื่อให้ตามงวดล่าสุด
   const group = groupParamValue(filters.groups);
-  if (remembered || [raw.group].flat()[0] !== group) {
-    redirect(toRoute(`/tickets?${buildQueryString(raw, { group })}`));
+  const rawDraw = [raw.draw].flat()[0];
+  const invalidDraw = !!rawDraw && rawDraw !== filters.drawId;
+  if (remembered || invalidDraw || [raw.group].flat()[0] !== group) {
+    redirect(toRoute(`/tickets?${buildQueryString(raw, { group, ...(invalidDraw ? { draw: null } : {}) })}`));
   }
 
   // โพยที่มียอดกีบไม่ลงท้าย 000 ของงวดที่กรองอยู่ — ปุ่มกรองแสดงจำนวนเสมอ ให้รู้ว่ามีต้องตรวจไหม

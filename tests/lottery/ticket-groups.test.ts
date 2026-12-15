@@ -84,4 +84,11 @@ describe("จำตัวกรองของหน้าโพย", () => {
     expect(readRememberedParams("evil=1")).toBeNull();
     expect(readRememberedParams("%E0%A4%A")).toBeNull();
   });
+
+  test("ไม่จำ draw=all (ทั้งตอนเขียนและอ่านจาก cookie เก่า)", () => {
+    expect(rememberedQuery(new URLSearchParams("draw=all&group=a"))).toBe("group=a");
+    expect(rememberedQuery(new URLSearchParams("draw=all"))).toBe("");
+    expect(readRememberedParams("draw=all&group=a")).toEqual({ group: "a" });
+    expect(readRememberedParams("draw=all")).toBeNull();
+  });
 });

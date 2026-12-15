@@ -39,11 +39,19 @@ export function parseAmountQuery(value: string | undefined): number | null {
   return amount > 0 && amount <= AMOUNT_MAX ? amount : null;
 }
 
-/** อ่าน ?draw=<id>|all&status=&odd=1&amount=&image=1&edited=1 จาก URL — ไม่ระบุงวด = งวดที่เปิดรับล่าสุด (draws เรียงใหม่ → เก่า) */
+/** งวดเริ่มต้นเมื่อไม่ได้เลือกงวด (draws เรียงใหม่ → เก่า): งวดที่เปิดรับล่าสุด · ไม่มีงวดเปิด = งวดล่าสุด */
+export function defaultTicketDrawId(draws: Pick<DrawOption, "id" | "status">[]): string | null {
+  return draws.find((draw) => draw.status === "OPEN")?.id ?? draws[0]?.id ?? null;
+}
+
+/**
+ * อ่าน ?draw=<id>&status=&odd=1&amount=&image=1&edited=1 จาก URL
+ * ไม่ระบุงวด / ค่าไม่ถูกต้อง (เช่น "all" เก่าจาก cookie หรือถูกลบแล้ว) = งวดที่เปิดรับล่าสุด (ไม่มีงวดเปิด = งวดล่าสุด)
+ */
 export function readTicketFilters(raw: SearchParamsInput, draws: Pick<DrawOption, "id" | "status">[]): TicketFilterValues {
   const drawParam = (first(raw.draw) ?? "").slice(0, 50);
-  const drawId =
-    drawParam === "all" ? null : drawParam || (draws.find((draw) => draw.status === "OPEN")?.id ?? null);
+  const matchedDraw = drawParam && drawParam !== "all" ? draws.find((draw) => draw.id === drawParam)?.id : undefined;
+  const drawId = matchedDraw ?? defaultTicketDrawId(draws);
   const statusParam = first(raw.status);
   return {
     drawId,

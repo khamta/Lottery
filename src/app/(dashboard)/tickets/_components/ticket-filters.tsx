@@ -73,17 +73,16 @@ export function TicketFilters({
     // มือถือ: ตาราง 2 คอลัมน์ (งวด | สถานะ · ยอด | มีรูป · แก้ไขล่าสุด | ยอดกีบแปลก · ล้าง) — ไม่ต้องเลื่อนผ่านปุ่มเต็มจอทีละแถว
     // จอใหญ่: [งวด สถานะ ยอดต่อตัว] | [มีรูป แก้ไขล่าสุด ยอดกีบแปลก] … [ล้าง] ชิดขวา — ขึ้นบรรทัดใหม่เองเมื่อจอแคบ
     <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
-      {/* "ทุกงวด" ต้องเขียน draw=all ลง URL เพราะไม่ระบุ = งวดที่เปิดรับล่าสุด · เปลี่ยนงวด = กลับไปกลุ่มเริ่มต้นของงวดนั้น (กลุ่มที่มีโพยล่าสุด) */}
+      {/* ไม่ระบุงวดใน URL = งวดล่าสุด (ยังไม่จำใน cookie จนกว่าจะเปลี่ยนงวดเอง) · เปลี่ยนงวด = กลับไปกลุ่มเริ่มต้นของงวดนั้น (กลุ่มที่มีโพยล่าสุด) */}
       <Select
-        value={filters.drawId ?? ALL}
+        value={filters.drawId ?? ""}
         onValueChange={(value) => apply({ draw: value, group: null })}
-        disabled={disabled || isPending}
+        disabled={disabled || isPending || draws.length === 0}
       >
         <SelectTrigger className="min-w-0 sm:w-44" aria-label={t("tickets.filterDraw")}>
-          <SelectValue />
+          <SelectValue placeholder={t("tickets.drawPlaceholder")} />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value={ALL}>{t("tickets.allDraws")}</SelectItem>
           {draws.map((draw) => (
             <SelectItem key={draw.id} value={draw.id}>
               {draw.name}

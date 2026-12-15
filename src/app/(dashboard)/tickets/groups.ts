@@ -91,7 +91,7 @@ export function readRememberedParams(value: string | undefined): Record<string, 
   const remembered: Record<string, string> = {};
   for (const key of REMEMBERED_TICKET_PARAMS) {
     const item = params.get(key);
-    if (item) remembered[key] = item;
+    if (item && !(key === "draw" && item === "all")) remembered[key] = item;
   }
   return Object.keys(remembered).length ? remembered : null;
 }
@@ -101,7 +101,7 @@ export function rememberedQuery(current: URLSearchParams) {
   const next = new URLSearchParams();
   for (const key of REMEMBERED_TICKET_PARAMS) {
     const value = current.get(key);
-    if (value) next.set(key, value);
+    if (value && !(key === "draw" && value === "all")) next.set(key, value);
   }
   return next.toString();
 }
