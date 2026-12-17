@@ -2550,3 +2550,132 @@ describe("ໂຕລະ = ยอด (949 ໂຕລະ  = 10,000  ກີບ) แ�
     expect(ticket.typedTotal).toBe(1200);
   });
 });
+
+describe("ยอดรวม + สกุลเงิน + ชื่อลูกค้าท้ายโพย (🇹🇭160฿ย่าดอน🇹🇭)", () => {
+  test("โพยเต็มในรูป: 975..91=20*20฿..10*10฿ / 🇹🇭160฿ย่าดอน🇹🇭 → 10 รายการ ยอดรวม 160 บาทตรง", () => {
+    const text = [
+      "975=20*20฿",
+      "75=20*20฿",
+      "57=20*20฿",
+      "19=10*10฿",
+      "91=10*10฿",
+      "🇹🇭160฿ย่าดอน🇹🇭",
+    ].join("\n");
+    const ticket = parseTicket(text, { threeDigitBottom: true });
+    expect(ticket.issues).toEqual([]);
+    expect(ticket.needsReview).toBe(false);
+    expect(ticket.bets).toHaveLength(10);
+    expect(ticket.declaredTotal).toBe(160);
+    expect(ticket.typedTotal).toBe(160);
+  });
+
+  test("รูปแบบอื่นของ ยอด + สกุลเงิน + ชื่อลูกค้า · ยอดไม่ตรงแจ้ง TOTAL_MISMATCH · ไม่มีสกุลเงินไม่เดา", () => {
+    for (const tail of ["160฿ ย่าดอน", "160บาท ย่าดอน", "160บาทย่าดอน", "=160฿ย่าดอน", "🇹🇭160฿ ย่า ดอน🇹🇭"]) {
+      const ticket = parseTicket(`75=80*80฿\n${tail}`);
+      expect([tail, ticket.issues]).toEqual([tail, []]);
+      expect(ticket.declaredTotal).toBe(160);
+    }
+
+    const kip = parseTicket("75=20*20\n40.000₭ແມ່ດອນ");
+    expect(kip.issues).toEqual([]);
+    expect(kip.declaredTotal).toBe(40);
+
+    const mismatch = parseTicket("75=20*20฿\n🇹🇭100฿ย่าดอน🇹🇭");
+    expect(mismatch.declaredTotal).toBe(100);
+    expect(mismatch.issues.map((i) => i.code)).toEqual(["TOTAL_MISMATCH"]);
+
+    // ไม่มีสกุลเงิน หรือมีคำบอกฝั่ง → ไม่นับเป็นยอดรวม
+    expect(parseTicket("75=20*20฿\n40ย่าดอน").declaredTotal).toBeNull();
+    expect(parseTicket("75=20*20฿\n40฿บนย่าดอน").declaredTotal).toBeNull();
+  });
+});
+
+describe("# คั่นเลขกับยอด (897#50+50) และ ล่าง คั่นระหว่างเลข 3 ตัวกับเลข 2 ตัวโดยไม่เว้นบรรทัด", () => {
+  test("โพยเต็ม: 897#50+50..378#30+20 / ล่าง / 90=50 / 09=50 / ลุงชาติ → บน 14 รายการ + ล่าง 2 รายการ รวม 650", () => {
+    const text = [
+      "897#50+50",
+      "867#50+50",
+      "389#50+50",
+      "386#50+50",
+      "397#30+20",
+      "367#30+20",
+      "378#30+20",
+      "ล่าง",
+      "90=50",
+      "09=50",
+      "ลุงชาติ",
+    ].join("\n");
+    for (const threeDigitBottom of [false, true]) {
+      const ticket = parseTicket(text, { defaultCurrency: "THB", threeDigitBottom });
+      expect(ticket.issues).toEqual([]);
+      expect(ticket.needsReview).toBe(false);
+      expect(ticket.notes).toEqual(["ล่าง", "ลุงชาติ"]);
+      expect(ticket.bets).toHaveLength(16);
+      expect(brief(ticket.bets)).toEqual([
+        "897 TOP THB 50", "897 TOP THB 50",
+        "867 TOP THB 50", "867 TOP THB 50",
+        "389 TOP THB 50", "389 TOP THB 50",
+        "386 TOP THB 50", "386 TOP THB 50",
+        "397 TOP THB 30", "397 TOP THB 20",
+        "367 TOP THB 30", "367 TOP THB 20",
+        "378 TOP THB 30", "378 TOP THB 20",
+        "90 BOTTOM THB 50",
+        "09 BOTTOM THB 50",
+      ]);
+      expect(ticket.typedTotal).toBe(650);
+    }
+  });
+
+  test("# แบบอื่น (มีช่องว่าง / หลายเลข / bill#3 ยังเป็นหมายเหตุ)", () => {
+    expect(brief(parseTicket("897 # 50+50", { lakMultiplier: 1 }).bets)).toEqual(["897 TOP LAK 50", "897 TOP LAK 50"]);
+    expect(brief(parseTicket("12.34#20ล่าง", { lakMultiplier: 1 }).bets)).toEqual(["12 BOTTOM LAK 20", "34 BOTTOM LAK 20"]);
+    const bill = parseTicket("bill#3\n90#50", { lakMultiplier: 1 });
+    expect(bill.issues).toEqual([]);
+    expect(bill.notes).toEqual(["bill#3"]);
+    expect(brief(bill.bets)).toEqual(["90 TOP LAK 50"]);
+    // เลข 3 ตัวแล้วปิดท้ายด้วย ล่าง (ไม่มีเลขต่อด้านล่าง) ยังเป็น THREE_DIGIT_BOTTOM ตามเดิม
+    expect(parseTicket("897#50\nล่าง").issues.map((i) => i.code)).toEqual(["THREE_DIGIT_BOTTOM"]);
+  });
+});
+
+describe("ต (ไทย) ย่อจาก ตัว เหมือน ຕ (ลาว)", () => {
+  test("โพยเต็มในรูป: 00.20.60.ต 50บล / ลัก 4 ต 20 → 2 ตัวบนล่าง 6 รายการ + 3 ตัวบน 3 รายการ รวม 360,000 กีบ", () => {
+    const ticket = parseTicket("00.20.60.ต 50บล\nลัก 4 ต 20");
+    expect(ticket.issues).toEqual([]);
+    expect(ticket.needsReview).toBe(false);
+    expect(brief(ticket.bets)).toEqual([
+      "00 TOP LAK 50000",
+      "00 BOTTOM LAK 50000",
+      "20 TOP LAK 50000",
+      "20 BOTTOM LAK 50000",
+      "60 TOP LAK 50000",
+      "60 BOTTOM LAK 50000",
+      "400 TOP LAK 20000",
+      "420 TOP LAK 20000",
+      "460 TOP LAK 20000",
+    ]);
+    expect(ticket.typedTotal).toBe(360);
+  });
+
+  test("ต แบบอื่น (ต.50 / ต=50 / บรรทัดยอด / หัวยอด / หลายชุดในบรรทัดเดียว)", () => {
+    expect(brief(parseTicket("00.20.ต.50บล", { lakMultiplier: 1 }).bets)).toEqual([
+      "00 TOP LAK 50",
+      "00 BOTTOM LAK 50",
+      "20 TOP LAK 50",
+      "20 BOTTOM LAK 50",
+    ]);
+    expect(brief(parseTicket("00\n20\nต 10", { lakMultiplier: 1 }).bets)).toEqual(["00 TOP LAK 10", "20 TOP LAK 10"]);
+    expect(brief(parseTicket("ลาว บนล่าง ต 10\n00,20", { lakMultiplier: 1 }).bets)).toEqual([
+      "00 TOP LAK 10",
+      "00 BOTTOM LAK 10",
+      "20 TOP LAK 10",
+      "20 BOTTOM LAK 10",
+    ]);
+    expect(brief(parseTicket("00 20 ต 10 400 420 ต 5", { lakMultiplier: 1 }).bets)).toEqual([
+      "00 TOP LAK 10",
+      "20 TOP LAK 10",
+      "400 TOP LAK 5",
+      "420 TOP LAK 5",
+    ]);
+  });
+});
