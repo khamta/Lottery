@@ -778,8 +778,45 @@ function stakesFor(numbers: readonly string[], { first, second, position = "TOP"
 const withHundreds = (hundreds: readonly string[], bases: readonly string[]) =>
   hundreds.flatMap((digit) => bases.map((base) => `${digit}${base}`));
 
+/** คำบอกหลัก + ยอด: "ເລກສອງໂຕລະ33.000₭" · "2ໂຕ=10" · "เลขสามตัวละ5.000" */
+const DIGIT_LABEL = String.raw`(?:ເລກ|เลข)?\s*(2|ສອງ|สอง|3|ສາມ|สาม)\s*(?:ໂຕ|ຕົວ|ตัว|โต)\s*(?:(?:ໂຕ|ຕົວ|ตัว|โต|ປ່ອງ|ປອງ|ป่อง|ຮູ|ຮ|รู|hu|ຕ|ต)\s*)?(?:ລະ|ລ່ະ|ละ|ล่ะ)?\s*[=:]?\s*`;
+/** เลขปน 2 และ 3 ตัว + แยกยอดของเลข 2 ตัวกับเลข 3 ตัวในบรรทัดเดียว: "28.68.228.268ເລກສອງໂຕລະ33.000₭ເລກສາມໂຕລະ5.000₭" */
+const DIGIT_AMOUNTS_LINE = new RegExp(
+  String.raw`^(\d{2,3}(?:[\s.,\-/_]+\d{2,3})*)\s*[.,\-/_=]?\s*${DIGIT_LABEL}(.+?)\s*[,/&+]?\s*${DIGIT_LABEL}(.+)$`,
+  "iu",
+);
+const digitKind = (label: string): 2 | 3 => (/^(?:2|ສອງ|สอง)$/u.test(label) ? 2 : 3);
+
+function parseDigitAmounts(raw: string, fallback: Currency): LineResult | null {
+  const match = raw.match(DIGIT_AMOUNTS_LINE);
+  if (!match) return null;
+  const firstKind = digitKind(match[2]!);
+  const secondKind = digitKind(match[4]!);
+  if (firstKind === secondKind) return { issue: "UNREADABLE" };
+
+  const numbers = match[1]!.split(NUMBER_SEPARATOR).filter(Boolean);
+  const twos = numbers.filter((n) => n.length === 2);
+  const threes = numbers.filter((n) => n.length === 3);
+  if (twos.length === 0 || threes.length === 0) return { issue: "UNREADABLE" };
+
+  const firstAmount = parseAmount(match[3]!, fallback);
+  if ("issue" in firstAmount) return firstAmount;
+  const secondAmount = parseAmount(match[5]!, fallback);
+  if ("issue" in secondAmount) return secondAmount;
+
+  const twoResult = stakesFor(twos, firstKind === 2 ? firstAmount : secondAmount);
+  if ("issue" in twoResult) return twoResult;
+  const threeResult = stakesFor(threes, firstKind === 3 ? firstAmount : secondAmount);
+  if ("issue" in threeResult) return threeResult;
+
+  return { stakes: [...twoResult.stakes, ...threeResult.stakes] };
+}
+
 /** dashNumbers = โพยนี้ใช้ขีดคั่นเลข (มีบรรทัด "605-645-685") → "724-764" เป็นเลข 2 ตัว ไม่ใช่เลข 724 ยอด 764 */
 function parseLine(raw: string, fallback: Currency = "LAK", dashNumbers = false): LineResult {
+  const byDigits = parseDigitAmounts(raw, fallback);
+  if (byDigits) return byDigits;
+
   // = คั่นระหว่างเลขด้วย — = ตัวสุดท้ายคั่นยอด: "00=20=400=ໂຕ10ພ.ບ.ລ" = "00,20,400=ໂຕ10ພ.ບ.ລ"
   // ต้องมี ໂຕ / ຮູ / ປ່ອງ หน้ายอด หรือเลข 3 ตัวขึ้นไป — "32=100=200" ยังกำกวม (100 อาจเป็นยอด)
   const equalsParts = raw.split("=");
@@ -839,6 +876,12 @@ function parseLine(raw: string, fallback: Currency = "LAK", dashNumbers = false)
     }
   }
 
+  // คำกำกับฝั่ง/สกุลเงินหน้าเลข: "ບົນລ່າງ83/38=3" · "ບລ80/08=5" · "ล่าง 80/08=5" (เก็บไว้รวมกับยอดหลัง parseAmount)
+  const markBeforeNumbers = numbersPart.trim().match(MARK_BEFORE_AMOUNT);
+  const leadingMark = markBeforeNumbers ? readSuffix(markBeforeNumbers[1]!) : null;
+  const appliedLead = leadingMark && (leadingMark.position || leadingMark.currency) ? leadingMark : null;
+  if (markBeforeNumbers && appliedLead) numbersPart = markBeforeNumbers[2]!;
+
   // คำกำกับฝั่ง/สกุลเงินท้ายเลข ก่อน = : "89ล่าง =100" · "12.34ບລ=10" = "89=100ล่าง" (ย้ายไปท้ายยอด)
   // ยอดมีคำกำกับต่อท้ายได้ ("89ล่าง=100฿") — รวมกันแล้วต้องอ่านได้ ถ้าขัดกัน ("89ล่าง=100บน") อ่านไม่ออกตามเดิม
   const markAfterNumbers = numbersPart.match(MARK_AFTER_NUMBERS);
@@ -866,8 +909,15 @@ function parseLine(raw: string, fallback: Currency = "LAK", dashNumbers = false)
     amountPart = `${doors[1]}${doors[3]}`;
   }
 
-  const amount = parseAmount(amountPart, fallback);
+  const amount = parseAmount(amountPart, appliedLead?.currency ?? fallback);
   if ("issue" in amount) return amount;
+  if (appliedLead?.currency && amount.currency !== appliedLead.currency) return { issue: "UNREADABLE" };
+  if (appliedLead?.position) {
+    if (amount.position && !(amount.second !== undefined && appliedLead.position === "BOTH")) {
+      return { issue: "UNREADABLE" };
+    }
+    amount.position = appliedLead.position;
+  }
   // "2ລ່າງ1" กับเลข 3 ตัว = บอกจำนวนหลักขัดกับเลขที่พิมพ์ → ให้คนตรวจ
   if (amount.digits && numbers.some((n) => n.length !== amount.digits)) return { issue: "UNREADABLE" };
   const result = stakesFor(numbers, amount);

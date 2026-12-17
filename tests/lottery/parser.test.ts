@@ -2679,3 +2679,92 @@ describe("ต (ไทย) ย่อจาก ตัว เหมือน ຕ (�
     ]);
   });
 });
+
+describe("คำกำกับฝั่ง/สกุลเงินหน้าเลข (ບົນລ່າງ83/38=3 · ບລ80/08=5)", () => {
+  test("โพยเต็มในรูป: ບົນລ່າງ83/38/03/30/86/68=3 / ບລ80/08=5 → 16 รายการ รวม 56,000 กีบ", () => {
+    const ticket = parseTicket("ບົນລ່າງ83/38/03/30/86/68=3\nບລ80/08=5");
+    expect(ticket.issues).toEqual([]);
+    expect(ticket.needsReview).toBe(false);
+    expect(brief(ticket.bets)).toEqual([
+      "83 TOP LAK 3000",
+      "83 BOTTOM LAK 3000",
+      "38 TOP LAK 3000",
+      "38 BOTTOM LAK 3000",
+      "03 TOP LAK 3000",
+      "03 BOTTOM LAK 3000",
+      "30 TOP LAK 3000",
+      "30 BOTTOM LAK 3000",
+      "86 TOP LAK 3000",
+      "86 BOTTOM LAK 3000",
+      "68 TOP LAK 3000",
+      "68 BOTTOM LAK 3000",
+      "80 TOP LAK 5000",
+      "80 BOTTOM LAK 5000",
+      "08 TOP LAK 5000",
+      "08 BOTTOM LAK 5000",
+    ]);
+    expect(ticket.typedTotal).toBe(56);
+  });
+
+  test("รูปแบบอื่น (มีช่องว่าง / ไทย / ฿ / ໂຕ) และกรณีฝั่งหรือสกุลขัดกันยังรอตรวจ", () => {
+    expect(brief(parseTicket("บนล่าง 80/08=5฿").bets)).toEqual([
+      "80 TOP THB 5",
+      "80 BOTTOM THB 5",
+      "08 TOP THB 5",
+      "08 BOTTOM THB 5",
+    ]);
+    expect(brief(parseTicket("ล่าง 80/08 ໂຕ 5", { lakMultiplier: 1 }).bets)).toEqual([
+      "80 BOTTOM LAK 5",
+      "08 BOTTOM LAK 5",
+    ]);
+    expect(brief(parseTicket("ບົນ 01=5", { lakMultiplier: 1 }).bets)).toEqual(["01 TOP LAK 5"]);
+    // ฝั่งหรือสกุลเงินขัดกัน → รอตรวจ
+    expect(parseTicket("บน 80=5ล่าง").issues.map((i) => i.code)).toEqual(["UNREADABLE"]);
+    expect(parseTicket("฿ 80=5₭").issues.map((i) => i.code)).toEqual(["UNREADABLE"]);
+    // เลข 3 ตัวลงล่างไม่ได้ → THREE_DIGIT_BOTTOM
+    expect(parseTicket("ລ່າງ180=5").issues.map((i) => i.code)).toEqual(["THREE_DIGIT_BOTTOM"]);
+  });
+});
+
+describe("แยกยอดเลข 2 ตัวกับเลข 3 ตัวในบรรทัดเดียว (ເລກສອງໂຕລະ…ເລກສາມໂຕລະ…)", () => {
+  test("โพยเต็มในรูป: 28..480ເລກສອງໂຕລະ33.000₭ເລກສາມໂຕລະ5.000₭🇱🇦 → 12 รายการ รวม 172,000 กีบ", () => {
+    const ticket = parseTicket("28.68.40.80.228.268.240.280.428.468.440.480ເລກສອງໂຕລະ33.000₭ເລກສາມໂຕລະ5.000₭🇱🇦");
+    expect(ticket.issues).toEqual([]);
+    expect(ticket.needsReview).toBe(false);
+    expect(brief(ticket.bets)).toEqual([
+      "28 TOP LAK 33000",
+      "68 TOP LAK 33000",
+      "40 TOP LAK 33000",
+      "80 TOP LAK 33000",
+      "228 TOP LAK 5000",
+      "268 TOP LAK 5000",
+      "240 TOP LAK 5000",
+      "280 TOP LAK 5000",
+      "428 TOP LAK 5000",
+      "468 TOP LAK 5000",
+      "440 TOP LAK 5000",
+      "480 TOP LAK 5000",
+    ]);
+    expect(ticket.typedTotal).toBe(172);
+  });
+
+  test("รูปแบบอื่น (ตัวเลข 2/3 · ไทย · สลับลำดับ 3 ก่อน 2 · ระบุฝั่งบนล่าง) และกรณีผิดพลาดยังรอตรวจ", () => {
+    expect(brief(parseTicket("28.68.228.268 2ໂຕລະ10ບລ 3ໂຕລະ5").bets)).toEqual([
+      "28 TOP LAK 10000",
+      "28 BOTTOM LAK 10000",
+      "68 TOP LAK 10000",
+      "68 BOTTOM LAK 10000",
+      "228 TOP LAK 5000",
+      "268 TOP LAK 5000",
+    ]);
+    expect(brief(parseTicket("28.228 เลขสามตัวละ5฿ เลขสองตัวละ20฿").bets)).toEqual([
+      "28 TOP THB 20",
+      "228 TOP THB 5",
+    ]);
+    // ระบุ 2 ตัวซ้ำกัน หรือไม่มีเลข 3 ตัวจริง → รอตรวจ
+    expect(parseTicket("28.68.228 2ໂຕລະ10 2ໂຕລະ5").issues.map((i) => i.code)).toEqual(["UNREADABLE"]);
+    expect(parseTicket("28.68 2ໂຕລະ10 3ໂຕລະ5").issues.map((i) => i.code)).toEqual(["UNREADABLE"]);
+    // เลข 3 ตัวลงล่างไม่ได้ → THREE_DIGIT_BOTTOM
+    expect(parseTicket("28.228 2ໂຕລະ10 3ໂຕລະ5ລ່າງ").issues.map((i) => i.code)).toEqual(["THREE_DIGIT_BOTTOM"]);
+  });
+});
