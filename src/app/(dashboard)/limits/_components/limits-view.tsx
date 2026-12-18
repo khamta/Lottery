@@ -9,6 +9,7 @@ import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { useOptimisticList } from "@/hooks/use-optimistic-list";
 import { useI18n } from "@/i18n/client";
 import type { LimitInput } from "@/lib/validations/limit";
+import { triggerOverLimitCheck } from "@/lottery/over-limit-alert";
 import type { Paginated } from "@/types";
 import { createLimit, deleteLimit, deleteLimits, updateLimit } from "../actions";
 import { currencyKey, digitsKey, positionKey, type LimitRow } from "../types";
@@ -65,11 +66,13 @@ export function LimitsView({ page }: { page: Paginated<LimitRow> }) {
       mutate({
         patch: { type: "update", item: { ...editing, ...shared } },
         action: () => updateLimit({ ...values, id: editing.id }),
+        onSuccess: triggerOverLimitCheck,
       });
     } else {
       mutate({
         patch: { type: "create", item: { id: tempId(), ...shared } },
         action: () => createLimit(values),
+        onSuccess: triggerOverLimitCheck,
       });
     }
 

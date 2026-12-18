@@ -12,6 +12,7 @@ import { handleResult } from "@/lib/notify";
 import { toRoute } from "@/lib/query";
 import { selectDealer } from "@/app/(dashboard)/dealers/actions";
 import type { DealerOption } from "@/lottery/dealer";
+import { OverLimitAlert } from "./over-limit-alert";
 
 /**
  * สลับแม่หวยที่ทำงานอยู่ — ไม่ใช่การเขียนรายการในตาราง จึงไม่ผ่าน mutate() แต่เปิดม่านโหลดด้วย beginMutation()
@@ -67,7 +68,9 @@ export function DealerSwitcher({
     : 0;
 
   return (
-    <Select value={currentId} onValueChange={(id) => id !== currentId && switchTo(id)} disabled={isPending}>
+    <>
+      <OverLimitAlert dealerId={currentId} />
+      <Select value={currentId} onValueChange={(id) => id !== currentId && switchTo(id)} disabled={isPending}>
       <SelectTrigger
         className="w-full min-w-0 sm:w-52"
         aria-label={t("dealers.current")}
@@ -101,5 +104,6 @@ export function DealerSwitcher({
         })}
       </SelectContent>
     </Select>
+    </>
   );
 }

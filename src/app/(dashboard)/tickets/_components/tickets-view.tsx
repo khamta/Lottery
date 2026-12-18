@@ -13,6 +13,7 @@ import type { TicketInput } from "@/lib/validations/ticket";
 import { DEFAULT_LAK_MULTIPLIER, parseTicket } from "@/lottery/parser";
 import type { ReadRuleSpec } from "@/lottery/read-rules";
 import { groupParseOptions, type GroupReadSettings } from "@/lottery/group-read";
+import { triggerOverLimitCheck } from "@/lottery/over-limit-alert";
 import { summarizeTicket } from "@/lottery/ticket";
 import type { Paginated } from "@/types";
 import {
@@ -262,6 +263,7 @@ export function TicketsView({
         patch: { type: "update", item: { ...editing, ...shared } },
         action: () => updateTicket({ ...values, id: editing.id }),
         successMessage,
+        onSuccess: triggerOverLimitCheck,
       });
     } else {
       mutate({
@@ -283,6 +285,7 @@ export function TicketsView({
         },
         action: () => createTicket(values),
         successMessage,
+        onSuccess: triggerOverLimitCheck,
       });
     }
 
