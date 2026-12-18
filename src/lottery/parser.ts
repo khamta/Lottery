@@ -303,16 +303,24 @@ function hasThbMarkLine(lines: readonly string[]) {
     (text, index) => (index < first || index > last) && THB_ONLY_LINE.test(text.replace(/[\s.:+\-/()[\]（）]/g, "")),
   );
 }
-/** ยอดบนกับยอดล่างเขียนเป็นคำแยกกัน: "30ບົນ/20ລ່າງ" · "20ລ່າງ,30ບົນ" (คั่นด้วย / , - หรือช่องว่าง) */
-const TOP_BOTTOM_WORDS = new RegExp(
-  String.raw`^(${AMOUNT})\s*(ບົນ|บน|ລ່າງ|ລາງ|ລຸ່ມ|ล่าง|ลาง)\s*[/,\-\s]?\s*(${AMOUNT})\s*(ບົນ|บน|ລ່າງ|ລາງ|ລຸ່ມ|ล่าง|ลาง)(.*)$`,
-  "u",
-);
+/** หน่วย/สกุลเงินที่ติดกับยอดในคู่ บน/ล่าง เช่น 100₭ · 20฿ · 10ພັນ */
+const AMOUNT_UNIT = String.raw`(?:฿|ບາດ|บาท|บาด|baht|thb|b|₭|ກີບ|ກິບ|กีบ|กิบ|kip|lak|ພັນ|ພ|พัน|พ|k)`;
 const SIDE_WORD = String.raw`(ບົນ|บน|ລ່າງ|ລາງ|ລຸ່ມ|ล่าง|ลาง)`;
-/** ฝั่งนำหน้ายอดทั้งสองก้อน: "ບົນ30ລ່າງ10" · "ບົນ 30 / ລ່າງ 10" */
-const SIDE_FIRST_PAIR = new RegExp(String.raw`^${SIDE_WORD}\s*(${AMOUNT})\s*[/,\-\s]?\s*${SIDE_WORD}\s*(${AMOUNT})(?=\D*$)`, "u");
-/** ยอด+ฝั่ง แล้วฝั่ง+ยอด: "30ບົນລ່າງ10" · "30ບົນ ລ່າງ10" (ฝั่งที่สองต้องมียอดตาม — "30ບົນລ່າງ" = บนล่าง 30) */
-const SIDE_SECOND_PAIR = new RegExp(String.raw`^(${AMOUNT})\s*${SIDE_WORD}\s*[/,\-\s]?\s*${SIDE_WORD}\s*(${AMOUNT})(?=\D*$)`, "u");
+/** ยอดบนกับยอดล่างเขียนเป็นคำแยกกัน: "30ບົນ/20ລ່າງ" · "100₭ບົນ.20₭ລ່າງ" · "20ລ່າງ,30ບົນ" (คั่นด้วย . / , - หรือช่องว่าง) */
+const TOP_BOTTOM_WORDS = new RegExp(
+  String.raw`^(${AMOUNT})\s*(${AMOUNT_UNIT})?\s*${SIDE_WORD}\s*(${AMOUNT_UNIT})?\s*[./,\-\s]*(${AMOUNT})\s*(${AMOUNT_UNIT})?\s*${SIDE_WORD}(.*)$`,
+  "iu",
+);
+/** ฝั่งนำหน้ายอดทั้งสองก้อน: "ບົນ30ລ່າງ10" · "ບົນ100₭.ລ່າງ20₭" · "ບົນ 30 / ລ່າງ 10" */
+const SIDE_FIRST_PAIR = new RegExp(
+  String.raw`^${SIDE_WORD}\s*(${AMOUNT})\s*(${AMOUNT_UNIT})?\s*[./,\-\s]*${SIDE_WORD}\s*(${AMOUNT})(?=\D*$)`,
+  "iu",
+);
+/** ยอด+ฝั่ง แล้วฝั่ง+ยอด: "30ບົນລ່າງ10" · "100₭ ບົນ.ລ່າງ20₭" (ฝั่งที่สองต้องมียอดตาม — "30ບົນລ່າງ" = บนล่าง 30) */
+const SIDE_SECOND_PAIR = new RegExp(
+  String.raw`^(${AMOUNT})\s*(${AMOUNT_UNIT})?\s*${SIDE_WORD}\s*(${AMOUNT_UNIT})?\s*[./,\-\s]*${SIDE_WORD}\s*(${AMOUNT})(?=\D*$)`,
+  "iu",
+);
 /**
  * จำนวนหลัก + ฝั่ง หน้ายอด: "2ລ່າງ1" = เลข 2 ตัวล่าง เลขละ 1 · "3ໂຕບົນ5" = เลข 3 ตัวบน เลขละ 5
  * ต้องมียอดตามหลัง — "=2ລ່າງ" เปล่า ๆ ยังเป็นยอด 2 ล่าง
@@ -459,6 +467,8 @@ const SHARED_AMOUNT_LINE =
 const UNDERSCORE_LINE = /^\s*\d{2,3}\s*_\s*\d[^_=;:]*$/;
 /** 02+10 · 02.42+10 = + ตัวเดียวคั่นเลขกับยอด (ไม่มี = ; : และไม่มี + ตัวที่สอง — 02+42+82 ยังเป็นตัวคั่นเลข) */
 const PLUS_LINE = /^\s*\d{2,3}(?:[\s.,\-/_]+\d{2,3})*\s*\+\s*\d[^+=;:]*$/;
+/** 26...20 · 26.66...20 · 26…20 = จุดตั้งแต่ 3 จุดหรือ … คั่นเลขกับยอด (ไม่มี = ; :) */
+const ELLIPSIS_LINE = /^\s*(\d{2,3}(?:[\s.,\-/_]+\d{2,3})*)\s*(?:\.{3,}|…)\s*(\d[^=;:…]*)$/u;
 /**
  * ตัวท้ายที่ลงท้ายด้วย ພັນ / ພ / พัน / พ / k หรือคำบอกบาท = ยอดแน่นอน
  * "32_72_29_69_5ພັນ" = "32_72_29_69=5ພັນ" · "19-99-200Bເລກບົນ" = "19-99=200Bເລກບົນ"
@@ -709,9 +719,15 @@ const LEAD_AMOUNT_DIGITS = new RegExp(
 function parseAmount(text: string, fallback: Currency = "LAK"): Amount | { issue: ParseIssueCode } {
   // =ໂຕ5ພັນ / =ຮູລະ10 — คำว่า "เลขละ" หลัง = ไม่มีผลกับยอด
   let body = text.trim().replace(AMOUNT_EACH_PREFIX, "");
-  // ฝั่งนำหน้ายอดที่สอง: "30ບົນລ່າງ10" · "ບົນ30ລ່າງ10" → "30ບົນ/10ລ່າງ" (ต้องย้ายก่อน MARK_BEFORE_AMOUNT
+  // ฝั่งนำหน้ายอดที่สอง: "30ບົນລ່າງ10" · "100₭ ບົນ.ລ່າງ20₭" · "ບົນ30ລ່າງ10" → "30ບົນ/10ລ່າງ" (ต้องย้ายก่อน MARK_BEFORE_AMOUNT
   // ไม่งั้น "ບົນ30ລ່າງ10" กลายเป็น "30ລ່າງ10ບົນ" = บน 10 ล่าง 30 กลับข้าง)
-  body = body.replace(SIDE_FIRST_PAIR, "$2$1/$4$3").replace(SIDE_SECOND_PAIR, "$1$2/$4$3");
+  body = body
+    .replace(SIDE_FIRST_PAIR, (_, s1: string, a1: string, u1: string | undefined, s2: string, a2: string) => `${a1}${s1}/${a2}${s2}${u1 ?? ""}`)
+    .replace(
+      SIDE_SECOND_PAIR,
+      (_, a1: string, u1: string | undefined, s1: string, u2: string | undefined, s2: string, a2: string) =>
+        `${a1}${s1}/${a2}${s2}${u1 ?? ""}${u2 ?? ""}`,
+    );
   // =ບ10 / =ລ່າງ 20 / =ບລ5 — คำกำกับฝั่ง/สกุลเงินหน้ายอด = ท้ายยอด: "10ບ"
   const before = body.match(MARK_BEFORE_AMOUNT);
   // ย้ายไปไว้ติดหลังตัวเลขยอด (ก่อนคำกำกับ/ชื่อท้าย): "บนล่าง20฿แม่นก" = "20บนล่าง฿แม่นก" — ไม่งั้นชื่อคั่นกลาง
@@ -739,9 +755,10 @@ function parseAmount(text: string, fallback: Currency = "LAK"): Amount | { issue
   // ฝั่งเดียวกันสองครั้ง ("30ບົນ/20ບົນ") ไม่แปลง → อ่านไม่ออกตามเดิม
   const sided = body.match(TOP_BOTTOM_WORDS);
   const isTop = (side: string) => /^(?:ບົນ|บน)$/u.test(side);
-  if (sided && isTop(sided[2]!) !== isTop(sided[4]!)) {
-    const [, a, firstSide, b, , rest] = sided;
-    body = isTop(firstSide!) ? `${a}*${b}${rest}` : `${b}*${a}${rest}`;
+  if (sided && isTop(sided[3]!) !== isTop(sided[7]!)) {
+    const [, a, u1, firstSide, u2, b, u3, , rest] = sided;
+    const tail = `${u1 ?? ""}${u2 ?? ""}${u3 ?? ""}${rest}`;
+    body = isTop(firstSide!) ? `${a}*${b}${tail}` : `${b}*${a}${tail}`;
   }
   const amount = body.match(AMOUNT_PART);
   if (!amount) return { issue: text.trim() ? "UNREADABLE" : "NO_AMOUNT" };
@@ -874,6 +891,8 @@ function parseLine(raw: string, fallback: Currency = "LAK", dashNumbers = false)
   const underscore = !each && UNDERSCORE_LINE.test(line);
   // + ตัวเดียวคั่นเลขกับยอด: "02+10" = "02=10" (หลาย + "02+42+82=10" ยังเป็นตัวคั่นเลข)
   const plus = !each && !underscore && PLUS_LINE.test(line);
+  // จุดตั้งแต่ 3 จุดหรือ … คั่นเลขกับยอด: "26...20" = "26=20"
+  const ellipsis = !each && !underscore && !plus ? line.match(ELLIPSIS_LINE) : null;
   const thousand =
     !each && !/[=;:]/.test(line)
       ? (line.match(THOUSAND_FORMAT_TAIL) ?? line.match(THOUSAND_TAIL) ?? line.match(TIMES_TAIL) ?? line.match(SLASH_TAIL) ?? line.match(SINGLE_DIGIT_TAIL))
@@ -888,9 +907,11 @@ function parseLine(raw: string, fallback: Currency = "LAK", dashNumbers = false)
         ? line.replace("_", "=")
         : plus
           ? line.replace("+", "=")
-          : single
-            ? line.replace(/^[^=]*/, (numbers) => numbers.replace(/[;:]/g, ","))
-            : line;
+          : ellipsis
+            ? `${ellipsis[1]}=${ellipsis[2]}`
+            : single
+              ? line.replace(/^[^=]*/, (numbers) => numbers.replace(/[;:]/g, ","))
+              : line;
   const parts = text.split(/[=;:]/);
   if (parts.length > 2) return { issue: "UNREADABLE" };
 
@@ -1078,7 +1099,7 @@ const SIMPLE_BET_LINE = /^\d{2,3}\s*[.\-]\s*\d{1,3}$/;
  * ยอดแรกต้องเป็นเลขหลักเดียว (เป็นเลขแทงไม่ได้) — ไม่มีบรรทัด เลข-ยอด อื่นในโพย "11.5.50" กำกวม (อาจเป็นวันที่)
  */
 /** เลข.ยอด: "526.20" — ใช้เป็นยอดเฉพาะโพยที่เข้าเงื่อนไข dotAmounts ใน parseTicket */
-const DOT_AMOUNT_LINE = /^(\d{2,3})\s*\.\s*(\d{1,3})$/;
+const DOT_AMOUNT_LINE = /^(\d{2,3})\s*(?:\.+|…)\s*(\d{1,3})$/;
 /** เลข=ยอด+ยอด(+…): "88=200+220" → [ทั้งหมด, "88=", "200+220", คำกำกับท้าย] */
 const PLUS_AMOUNT_TAIL = new RegExp(String.raw`^(.*\d\s*[=:]\s*)((?:${AMOUNT})(?:\s*\+\s*(?:${AMOUNT}))+)(\D*)$`, "u");
 
@@ -1390,7 +1411,7 @@ function readTicket(input: string, options: ParseOptions, wide: boolean): Parsed
     // บรรทัดที่คั่นเลขด้วยตัวอื่นแล้วปิดท้ายด้วย -ยอด หรือ /ยอด ("08.48.88-20" · "19 59 99/50") มียอดของตัวเอง
     if (DASH_LINE.test(text) && (!dashNumbers || tokens.length > 2)) return false;
     if (SLASH_AMOUNT_LINE.test(text) && (!slashNumbers || tokens.length > 2)) return false;
-    if (UNDERSCORE_LINE.test(text) || PLUS_LINE.test(text)) return false;
+    if (UNDERSCORE_LINE.test(text) || PLUS_LINE.test(text) || ELLIPSIS_LINE.test(text)) return false;
     if (tokens.length >= 4 || tokens.length === 1) return true;
     return !/\d\s+\d/.test(text);
   };
@@ -1684,7 +1705,9 @@ function readTicket(input: string, options: ParseOptions, wide: boolean): Parsed
     const closingEquals = closingLine ? text.match(BARE_EQUALS_TOTAL_LINE) : null;
     const currencyTail = closingLine ? text.match(CURRENCY_ONLY_TOTAL_LINE) : null;
     const currencyMark = currencyTail ? (readSuffix(currencyTail[2]!) ?? readSuffixWithoutName(currencyTail[2]!)) : null;
-    const closingCurrency = currencyMark?.currency && !currencyMark.position ? currencyTail : null;
+    const hasThousandUnit = currencyTail !== null && /^\s*(?:ພັນ|ພ|พัน|พ|k)(?![\p{L}\p{M}])/iu.test(currencyTail[2]!);
+    const closingCurrency =
+      currencyMark && !currencyMark.position && (currencyMark.currency || hasThousandUnit) ? currencyTail : null;
     const total =
       totalOf(text) ?? (equalsTotal && readSuffix(equalsTotal[2]!) ? equalsTotal : null) ?? closingEquals ?? closingCurrency;
     if (total) {

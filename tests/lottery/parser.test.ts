@@ -3273,3 +3273,75 @@ describe("เลขคั่นด้วย , / . แล้วปิดท้า
     }
   });
 });
+
+describe("ยอด + ພັນ / พัน / k บรรทัดท้ายโพย = ยอดรวม (14ພັນ)", () => {
+  test("โพยเต็มในรูป: 37=3 / 77=3 / 26=2 / 66=2 / 23=2 / 63=2 / 14ພັນ → 6 รายการ รวม 14,000 กีบตรงกัน", () => {
+    const ticket = parseTicket("37=3\n77=3\n26=2\n66=2\n23=2\n63=2\n14ພັນ");
+    expect(ticket.issues).toEqual([]);
+    expect(ticket.needsReview).toBe(false);
+    expect(ticket.bets).toHaveLength(6);
+    expect(ticket.declaredTotal).toBe(14);
+    expect(ticket.typedTotal).toBe(14);
+  });
+
+  test("รูปแบบอื่น (14พัน · 14k · 14ພ · =14ພັນ · ยอดไม่ตรงแจ้ง TOTAL_MISMATCH · บรรทัดเดียวเปล่า ๆ ยังรอตรวจ)", () => {
+    for (const tail of ["14พัน", "14k", "14K", "14ພ", "=14ພັນ", "14ພັນ ຊັນ"]) {
+      const ticket = parseTicket(`37=7\n77=7\n${tail}`);
+      expect([tail, ticket.issues]).toEqual([tail, []]);
+      expect(ticket.declaredTotal).toBe(14);
+    }
+    expect(parseTicket("37=7\n77=7\n20ພັນ").issues.map((i) => i.code)).toEqual(["TOTAL_MISMATCH"]);
+    expect(parseTicket("14ພັນ").issues.map((i) => i.code)).toEqual(["UNREADABLE"]);
+  });
+});
+
+describe("จุดหลายจุด (...) หรือ … คั่นเลขกับยอด (26...20 / 66...20)", () => {
+  test("โพยเต็มในรูป: 26...20 / 66...20 → 2 รายการ รวม 40,000 กีบ", () => {
+    const ticket = parseTicket("26...20\n66...20");
+    expect(ticket.issues).toEqual([]);
+    expect(ticket.needsReview).toBe(false);
+    expect(brief(ticket.bets)).toEqual([
+      "26 TOP LAK 20000",
+      "66 TOP LAK 20000",
+    ]);
+    expect(ticket.typedTotal).toBe(40);
+  });
+
+  test("รูปแบบอื่น (บรรทัดเดียว · ยอดต่างกัน · มีฝั่ง/สกุลเงิน · หลายเลขก่อน ... · … ellipsis · 26..20 สองบรรทัด)", () => {
+    expect(brief(parseTicket("26...20").bets)).toEqual(["26 TOP LAK 20000"]);
+    expect(brief(parseTicket("26...20\n66...10").bets)).toEqual(["26 TOP LAK 20000", "66 TOP LAK 10000"]);
+    expect(brief(parseTicket("26...20ບລ").bets)).toEqual(["26 TOP LAK 20000", "26 BOTTOM LAK 20000"]);
+    expect(brief(parseTicket("26.66...10฿").bets)).toEqual(["26 TOP THB 10", "66 TOP THB 10"]);
+    expect(brief(parseTicket("26…20").bets)).toEqual(["26 TOP LAK 20000"]);
+    expect(brief(parseTicket("26..20\n66..20").bets)).toEqual(["26 TOP LAK 20000", "66 TOP LAK 20000"]);
+  });
+});
+
+describe("ยอดบน/ล่างแยกกันที่มีสกุลเงินหรือจุดคั่น (100₭ ບົນ.ລ່າງ20₭)", () => {
+  test("โพยเต็มในรูป: 30.70.01.41.81=100₭ ບົນ.ລ່າງ20₭ → 10 รายการ (บน 100k + ล่าง 20k) รวม 600,000 กีบ", () => {
+    const ticket = parseTicket("30.70.01.41.81=100₭ ບົນ.ລ່າງ20₭");
+    expect(ticket.issues).toEqual([]);
+    expect(ticket.needsReview).toBe(false);
+    expect(brief(ticket.bets)).toEqual([
+      "30 TOP LAK 100000",
+      "30 BOTTOM LAK 20000",
+      "70 TOP LAK 100000",
+      "70 BOTTOM LAK 20000",
+      "01 TOP LAK 100000",
+      "01 BOTTOM LAK 20000",
+      "41 TOP LAK 100000",
+      "41 BOTTOM LAK 20000",
+      "81 TOP LAK 100000",
+      "81 BOTTOM LAK 20000",
+    ]);
+    expect(ticket.typedTotal).toBe(600);
+  });
+
+  test("รูปแบบอื่น (฿ · ฝั่งนำหน้าทั้งคู่ · ฝั่งตามหลังทั้งคู่ · คนละสกุลยังรอตรวจ)", () => {
+    expect(brief(parseTicket("30=100฿ ບົນ.ລ່າງ20฿").bets)).toEqual(["30 TOP THB 100", "30 BOTTOM THB 20"]);
+    expect(brief(parseTicket("30=ບົນ100₭.ລ່າງ20₭").bets)).toEqual(["30 TOP LAK 100000", "30 BOTTOM LAK 20000"]);
+    expect(brief(parseTicket("30=100₭ບົນ.20₭ລ່າງ").bets)).toEqual(["30 TOP LAK 100000", "30 BOTTOM LAK 20000"]);
+    expect(brief(parseTicket("30=100฿ ບົນ.ລ່າງ20").bets)).toEqual(["30 TOP THB 100", "30 BOTTOM THB 20"]);
+    expect(parseTicket("30=100₭ ບົນ.ລ່າງ20฿").issues.map((i) => i.code)).toEqual(["UNREADABLE"]);
+  });
+});
