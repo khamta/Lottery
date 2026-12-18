@@ -120,16 +120,19 @@ const SUFFIX_TOKENS: SuffixToken[] = [
   { text: "ລ່າງບົນ", position: "BOTH" },
   { text: "ລາງບົນ", position: "BOTH" },
   { text: "ล่างบน", position: "BOTH" },
+  { text: "ลางบน", position: "BOTH" },
   { text: "ລບ", position: "BOTH" },
   { text: "ลบ", position: "BOTH" },
   { text: "ບລ", position: "BOTH" },
   { text: "บนล่าง", position: "BOTH" },
+  { text: "บนลาง", position: "BOTH" },
   { text: "บล", position: "BOTH" },
   { text: "ລ່າງ", position: "BOTTOM" },
   { text: "ລາງ", position: "BOTTOM" },
   { text: "ລຸ່ມ", position: "BOTTOM" },
   { text: "ລ", position: "BOTTOM" },
   { text: "ล่าง", position: "BOTTOM" },
+  { text: "ลาง", position: "BOTTOM" },
   { text: "ล", position: "BOTTOM" },
   { text: "ບົນ", position: "TOP" },
   { text: "ບ", position: "TOP" },
@@ -187,6 +190,8 @@ const AMOUNT = String.raw`\d{1,3}(?:[.,]\d{3})+(?!\d)|\d[\d,]*`;
 const TOTAL_LINE = new RegExp(String.raw`^(?:(?:ໄທ|ไทย|ไท)\s*(?=ລວມ|รวม|ลวม))?(?:ລວມ|รวม|ลวม|total|ລາວ|ลาว)[^\d]*(${AMOUNT})`, "i");
 /** =15/ລາວ · =15 ລາວ = ยอดรวมของโพยหวยลาว (ລາວ ต่อท้ายแทนนำหน้า) */
 const LAO_TOTAL_TAIL = new RegExp(String.raw`^[=:]\s*(${AMOUNT})\s*[/\s]*(?:ລາວ|ลาว)\s*$`, "iu");
+/** 560ລວມ · 560 รวม · =560ລວມ · 560฿รวม = ยอดรวม (ລວມ / รวม ต่อท้ายแทนนำหน้า) */
+const TOTAL_TAIL = new RegExp(String.raw`^(?:[=:]\s*)?(${AMOUNT})([^\d=;:]*?)(?:ລວມ|รวม|ลวม|total)([^\d=;:]*)$`, "iu");
 /**
  * ລ120 / ล 14.000บน = ยอดรวม (ລ / ล ตัวเดียวนำหน้ายอดเปล่า ๆ = ย่อของ ລວມ ไม่ใช่ ລ່າງ)
  * ตัวท้าย (group 2) ต้องเป็นคำกำกับ — ตรวจด้วย readSuffix ใน totalOf
@@ -222,12 +227,14 @@ const LABEL_LINE = /^([\p{L}\p{M}]{1,4})\s*\.?\s*\d{1,2}$/u;
 function totalOf(text: string): RegExpMatchArray | null {
   const full = text.match(TOTAL_LINE) ?? text.match(LAO_TOTAL_TAIL);
   if (full && !laoBetLine(text, full) && !LAO_EACH.test(text)) return full;
+  const tail = text.match(TOTAL_TAIL);
+  if (tail && readSuffix(tail[2]!) && readSuffix(tail[3]!)) return tail;
   // ລ120 / 14.000ບົນ — ส่วนท้ายต้องอ่านเป็นคำกำกับได้ (ບົນ / ฿ / ພັນ …) ไม่งั้นไม่ใช่ยอดรวม
   // Jo: 70.000k = ชื่อลูกค้า + ยอดรวม (ชื่อไม่ใช่ ໂຕ / ຮູ / ປ່ອງ ซึ่งเป็นยอดเลขละ)
   const named = text.match(NAMED_TOTAL);
   const rest = named && !AMOUNT_EACH_PREFIX.test(`${named[1]}1`) ? named[2]! : text;
   const short = rest.match(SHORT_TOTAL_LINE) ?? rest.match(BARE_TOTAL_LINE);
-  return short && readSuffix(short[2]) ? short : null;
+  return short && (readSuffix(short[2]) ?? readSuffixWithoutName(short[2])) ? short : null;
 }
 /**
  * ລາວ นำหน้าเลขแทงที่มีเลข/ยอดตามมา = ชื่อหวย ไม่ใช่ยอดรวม: "ລາວ03-43-83=5" (ລາວ200,000 / ລາວ/90 ยังเป็นยอดรวม)
@@ -298,10 +305,10 @@ function hasThbMarkLine(lines: readonly string[]) {
 }
 /** ยอดบนกับยอดล่างเขียนเป็นคำแยกกัน: "30ບົນ/20ລ່າງ" · "20ລ່າງ,30ບົນ" (คั่นด้วย / , - หรือช่องว่าง) */
 const TOP_BOTTOM_WORDS = new RegExp(
-  String.raw`^(${AMOUNT})\s*(ບົນ|บน|ລ່າງ|ລາງ|ລຸ່ມ|ล่าง)\s*[/,\-\s]?\s*(${AMOUNT})\s*(ບົນ|บน|ລ່າງ|ລາງ|ລຸ່ມ|ล่าง)(.*)$`,
+  String.raw`^(${AMOUNT})\s*(ບົນ|บน|ລ່າງ|ລາງ|ລຸ່ມ|ล่าง|ลาง)\s*[/,\-\s]?\s*(${AMOUNT})\s*(ບົນ|บน|ລ່າງ|ລາງ|ລຸ່ມ|ล่าง|ลาง)(.*)$`,
   "u",
 );
-const SIDE_WORD = String.raw`(ບົນ|บน|ລ່າງ|ລາງ|ລຸ່ມ|ล่าง)`;
+const SIDE_WORD = String.raw`(ບົນ|บน|ລ່າງ|ລາງ|ລຸ່ມ|ล่าง|ลาง)`;
 /** ฝั่งนำหน้ายอดทั้งสองก้อน: "ບົນ30ລ່າງ10" · "ບົນ 30 / ລ່າງ 10" */
 const SIDE_FIRST_PAIR = new RegExp(String.raw`^${SIDE_WORD}\s*(${AMOUNT})\s*[/,\-\s]?\s*${SIDE_WORD}\s*(${AMOUNT})(?=\D*$)`, "u");
 /** ยอด+ฝั่ง แล้วฝั่ง+ยอด: "30ບົນລ່າງ10" · "30ບົນ ລ່າງ10" (ฝั่งที่สองต้องมียอดตาม — "30ບົນລ່າງ" = บนล่าง 30) */
@@ -310,7 +317,7 @@ const SIDE_SECOND_PAIR = new RegExp(String.raw`^(${AMOUNT})\s*${SIDE_WORD}\s*[/,
  * จำนวนหลัก + ฝั่ง หน้ายอด: "2ລ່າງ1" = เลข 2 ตัวล่าง เลขละ 1 · "3ໂຕບົນ5" = เลข 3 ตัวบน เลขละ 5
  * ต้องมียอดตามหลัง — "=2ລ່າງ" เปล่า ๆ ยังเป็นยอด 2 ล่าง
  */
-const DIGITS_SIDE_PREFIX = /^([23])\s*(?:ໂຕ|ຕົວ|ตัว|โต)?\s*(ບົນລ່າງ|ບລ|บนล่าง|บล|ລ່າງ|ລາງ|ລຸ່ມ|ล่าง|ບົນ|บน)\s*(?=\d)/u;
+const DIGITS_SIDE_PREFIX = /^([23])\s*(?:ໂຕ|ຕົວ|ตัว|โต)?\s*(ບົນລ່າງ|ບລ|บนล่าง|บนลาง|บล|ລ່າງ|ລາງ|ລຸ່ມ|ล่าง|ลาง|ບົນ|บน)\s*(?=\d)/u;
 const AMOUNT_PART = new RegExp(String.raw`^(${AMOUNT})(?:\s*[*x×]\s*(${AMOUNT}))?(.*)$`, "i");
 /** ขีดคั่นเลข: 3 ตัวขึ้นไป (605-645-685 · 406-446-486=1) หรือ 2 ตัวขึ้นไปก่อน = / : / ໂຕ (22-62=30 · 22-62ໂຕ30) */
 const DASH_NUMBERS_LINE = /^\d{2,3}(?:\s*-\s*\d{2,3}){2,}\s*(?:[=;:].*)?$|^\d{2,3}(?:\s*-\s*\d{2,3})+\s*-?\s*[=:]\s*[^=:]*\d/;
@@ -327,6 +334,8 @@ const COLON_SUFFIX_LINE = /^(\d{2,3}(?:\s*[;:]\s*\d{2,3})+)\s*[;:]\s*(\d[\d,.]*)
 const DASH_LINE = /^([^-]+?)\s*-\s*([^-]+)$/;
 /** ตัวคั่นระหว่างเลข — รวมวงเล็บ: "826)866=10" */
 const NUMBER_SEPARATOR = /[.\-/,_\s+()[\]]+/;
+/** ตัวคั่นระหว่างเลขในส่วนหน้าของรายการที่แยกยอดออกแล้ว — รวม * และ ×: "10*50*90=30" (หลังยอด * ยังเป็น บน×ล่าง) */
+const NUMBERS_PART_SEPARATOR = /[.\-/,_\s+()[\]*×]+/;
 /** ໂຕ / ຕົວ / ຕ / ตัว / ต / to / ປ່ອງ / ຮູ / hu (+ລະ) ระหว่างเลขกับยอด = เลขละ — "33 73 ໂຕ 20" · "7ຕ20" · "00.20.60.ต 50บล" อ่านเหมือน "33 73=20" */
 const EACH_WORD = /\s*(?:ໂຕ|ຕົວ|ตัว|โต|to|ປ່ອງ|ປອງ|ป่อง|ตรง|ຕົງ|ຮູ|ຮ|รู|hu|(?<![\p{L}\p{M}])(?:ຕ|ต))\s*(?:ລະ|ລ່ະ|ละ|ล่ะ)?\s*(?=\d)/iu;
 /** เอาแต่3โต / ເອົາແຕ່3ໂຕ = ลูกค้าบอกว่าเอาแต่เลข 3 ตัว — หมายเหตุ ไม่ใช่รายการแทง */
@@ -432,8 +441,13 @@ function isStandaloneDate(text: string) {
   const date = new Date(Date.UTC(year, month - 1, day));
   return month >= 1 && month <= 12 && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
-/** วันที่/เดือนไม่มีปี ที่วันเป็นเลขตัวเดียว (ไม่ใช่เลขแทง): "7/10" = 7 ต.ค. */
-const SHORT_DATE_LINE = /^[1-9]\s*\/\s*(?:0?[1-9]|1[0-2])$/u;
+/** วันที่/เดือนไม่มีปี: วันหลักเดียว ("7/10") หรือ วัน.เดือน + ชื่อหวย ("18.12.ລາວ" · "ລາວ 18/12") */
+const LOTTERY_LABEL = String.raw`(?:(?:ຫວຍ|หวย)\s*)?(?:ລາວ|ลาว|ໄທ|ไทย|ไท)`;
+const DAY_MONTH = String.raw`(?:0?[1-9]|[12]\d|3[01])\s*[./-]\s*(?:0?[1-9]|1[0-2])`;
+const SHORT_DATE_LINE = new RegExp(
+  String.raw`^(?:[1-9]\s*\/\s*(?:0?[1-9]|1[0-2])|${DAY_MONTH}\s*[./\-\s]*${LOTTERY_LABEL}|${LOTTERY_LABEL}\s*[./\-\s]*${DAY_MONTH})$`,
+  "iu",
+);
 /** ເອົາທັງ2-3ໂຕ / เอาทั้ง2-3ตัว = ชุด ລັກ ให้แทงเลขฐาน 2 ตัวด้วย ไม่ใช่เลข 3 ตัวอย่างเดียว */
 const TAKE_BOTH = /(?:ເອົາ|เอา)?\s*(?:ທັງ|ທັ້ງ|ทั้ง|ทัง)\s*2\s*[-,.\/&]?\s*3\s*(?:ໂຕ|ຕົວ|ตัว|โต)?/u;
 /** ນຳ / ດ້ວຍ / ด้วย ท้ายบรรทัด ຫລັກ = ชุด ລັກ แทงเลขฐาน 2 ตัวด้วย: "ຈັບຫລັກ8ນຳ" */
@@ -443,6 +457,8 @@ const SHARED_AMOUNT_LINE =
   /^(?:[=;:]\s*(?:(?:ໂຕ|ຕົວ|ตัว|โต|to|ປ່ອງ|ປອງ|ป่อง|ตรง|ຕົງ|ຮູ|ຮ|รู|hu|ຕ|ต)\s*(?:ລະ|ລ່ະ|ละ|ล่ะ)?)?|(?:ໂຕ|ຕົວ|ตัว|โต|to|ປ່ອງ|ປອງ|ป่อง|ตรง|ຕົງ|ຮູ|ຮ|รู|hu|ຕ|ต)\s*(?:ລະ|ລ່ະ|ละ|ล่ะ)?\s*[=;:]?)\s*(\d.*)$/iu;
 /** 22_10 = เลข 22 ยอด 10 — เลขเดียว ขีดล่างตัวเดียว ไม่มี = ; : */
 const UNDERSCORE_LINE = /^\s*\d{2,3}\s*_\s*\d[^_=;:]*$/;
+/** 02+10 · 02.42+10 = + ตัวเดียวคั่นเลขกับยอด (ไม่มี = ; : และไม่มี + ตัวที่สอง — 02+42+82 ยังเป็นตัวคั่นเลข) */
+const PLUS_LINE = /^\s*\d{2,3}(?:[\s.,\-/_]+\d{2,3})*\s*\+\s*\d[^+=;:]*$/;
 /**
  * ตัวท้ายที่ลงท้ายด้วย ພັນ / ພ / พัน / พ / k หรือคำบอกบาท = ยอดแน่นอน
  * "32_72_29_69_5ພັນ" = "32_72_29_69=5ພັນ" · "19-99-200Bເລກບົນ" = "19-99=200Bເລກບົນ"
@@ -455,7 +471,7 @@ const SLASH_TAIL = /^(.*\d)\s*\/\s*((?:\d|\d{4,})(?!\d)[^\d=;:/]*)$/u;
  * เลข / ยอด — มี / ตัวเดียวคั่นยอด: "96/50" = "96=50" · "19 59 99/50" = "19 59 99=50"
  * (คั่นเลขด้วย / ทุกตัว "32/72/50" ยังกำกวม · ใต้บรรทัดนี้มียอด/ຫລັກ รออยู่ = เลขล้วน ดู awaitsBelow)
  */
-const SLASH_AMOUNT_LINE = /^(\d{2,3}(?:[\s.,\-_]+\d{2,3})*)\s*\/\s*(\d[\d,.]*\D*)$/u;
+const SLASH_AMOUNT_LINE = /^(\d{2,3}(?:[\s.,\-_*×]+\d{2,3})*)\s*\/\s*(\d[\d,.]*\D*)$/u;
 /**
  * = ที่พิมพ์แทนตัวคั่นเลข 3 ตัว (ตามด้วยเลข 3 ตัวอีก 2 ตัวขึ้นไปก่อน = ยอด): "860=820-860=5" = "860-820-860=5"
  * (เลข 2 ตัว "86=10-82=5" กำกวมกับ เลข=ยอด จึงไม่แปลง)
@@ -527,9 +543,9 @@ function normalize(text: string) {
     .replace(/ຫັລກ/g, "ຫລັກ")
     // ໂຕ ที่ปนตัวอักษรไทย (โຕ / ໂต) = ໂຕ
     .replace(/โຕ|ໂต/g, "ໂຕ")
-    // ລາ່ງ / ลา่ง = ລ່າງ / ล่าง ที่วางไม้เอกหลังสระอา
-    .replace(/ລາ່ງ/g, "ລ່າງ")
-    .replace(/ลา่ง/g, "ล่าง")
+    // ລາ່ງ / ລ້າງ / ລາ້ງ · ลา่ง / ล้าง / ลา้ง = ລ່າງ / ล่าง (วางไม้เอกหลังสระอา หรือใช้ไม้โทแทนไม้เอก)
+    .replace(/ລາ່ງ|ລ້າງ|ລາ້ງ/g, "ລ່າງ")
+    .replace(/ลา่ง|ล้าง|ลา้ง/g, "ล่าง")
     // ₿ (Bitcoin) / Ƀ หน้าตาเหมือน ฿ บนคีย์บอร์ดมือถือ = บาท: "=1100₿" = "=1100฿"
     .replace(/[₿Ƀ]/gu, "฿")
     // ฮู (ฮ นกฮูก ของไทย) หน้ายอด = ຮູ: "ฮู100*50฿" = "ຮູ100*50฿" (เฉพาะหน้ายอด — ไม่แตะชื่อที่มี ฮู)
@@ -553,7 +569,7 @@ function normalize(text: string) {
     .replace(/(?<=\d)\s*บ\s*(?=\d)/g, "=บน")
     // ยอดบน-ล่างคู่ต่อท้ายเลขโดยไม่มี = คั่น: "11 51 91 ບົນ10ລ່າງ5" = "11 51 91=ບົນ10ລ່າງ5"
     .replace(
-      /(?<=^[^=:;]*\d)\s*(?=(?:ບົນ|บน|ລ່າງ|ລາງ|ລຸ່ມ|ล่าง)\s*\d[\d,.]*\s*[/,\-\s]?\s*(?:ບົນ|บน|ລ່າງ|ລາງ|ລຸ່ມ|ล่าง)\s*\d)/u,
+      /(?<=^[^=:;]*\d)\s*(?=(?:ບົນ|บน|ລ່າງ|ລາງ|ລຸ່ມ|ล่าง|ลาง)\s*\d[\d,.]*\s*[/,\-\s]?\s*(?:ບົນ|บน|ລ່າງ|ລາງ|ລຸ່ມ|ล่าง|ลาง)\s*\d)/u,
       "=",
     )
     .trim()
@@ -614,6 +630,12 @@ type Amount = { first: number; second?: number; position?: PositionMark; currenc
  * (คำที่มี ບ ລ ติดยอดตัดเป็นชื่อไม่ได้ — อาจเป็นคำกำกับที่พิมพ์ผิด)
  */
 function readSuffixWithoutName(text: string) {
+  // ชื่อลูกค้าในวงเล็บท้ายยอด: "10ພັນ(ເອື້ອຍຕຸ້ຍ)" · "10ບລ(แม่นก)" — คำกำกับในวงเล็บ ("(ບລ)") ผ่าน readSuffix ไปก่อนแล้ว
+  const paren = text.match(/^(.*?)\s*[(\[（]\s*([^()[\]（）]+?)\s*[)\]）]\s*$/u);
+  if (paren && isAttachedName(paren[2]!.replace(/\s+/g, ""))) {
+    const suffix = readSuffix(paren[1]!);
+    if (suffix) return suffix;
+  }
   const words = text.trim().split(/\s+/).filter(Boolean);
   // ชื่อติดยอดทั้งคำ ("5ຂົນ") — ต้องไม่มีอักษรที่ขึ้นต้นคำกำกับฝั่ง/สกุลเงิน (ບ ລ บ ล) กันคำกำกับที่พิมพ์ผิด ("5ບນ") ถูกตัดทิ้งเงียบ ๆ
   // หน่วยเงิน (ແສນ / ລ້ານ) ไม่ใช่ชื่อ — ตัดทิ้งแล้วยอดจะผิดเงียบ ๆ ("2ແສນ" ≠ 2)
@@ -782,7 +804,7 @@ const withHundreds = (hundreds: readonly string[], bases: readonly string[]) =>
 const DIGIT_LABEL = String.raw`(?:ເລກ|เลข)?\s*(2|ສອງ|สอง|3|ສາມ|สาม)\s*(?:ໂຕ|ຕົວ|ตัว|โต)\s*(?:(?:ໂຕ|ຕົວ|ตัว|โต|ປ່ອງ|ປອງ|ป่อง|ຮູ|ຮ|รู|hu|ຕ|ต)\s*)?(?:ລະ|ລ່ະ|ละ|ล่ะ)?\s*[=:]?\s*`;
 /** เลขปน 2 และ 3 ตัว + แยกยอดของเลข 2 ตัวกับเลข 3 ตัวในบรรทัดเดียว: "28.68.228.268ເລກສອງໂຕລະ33.000₭ເລກສາມໂຕລະ5.000₭" */
 const DIGIT_AMOUNTS_LINE = new RegExp(
-  String.raw`^(\d{2,3}(?:[\s.,\-/_]+\d{2,3})*)\s*[.,\-/_=]?\s*${DIGIT_LABEL}(.+?)\s*[,/&+]?\s*${DIGIT_LABEL}(.+)$`,
+  String.raw`^(\d{2,3}(?:[\s.,\-/_*×]+\d{2,3})*)\s*[.,\-/_*×=]?\s*${DIGIT_LABEL}(.+?)\s*[,/&+]?\s*${DIGIT_LABEL}(.+)$`,
   "iu",
 );
 const digitKind = (label: string): 2 | 3 => (/^(?:2|ສອງ|สอง)$/u.test(label) ? 2 : 3);
@@ -794,7 +816,7 @@ function parseDigitAmounts(raw: string, fallback: Currency): LineResult | null {
   const secondKind = digitKind(match[4]!);
   if (firstKind === secondKind) return { issue: "UNREADABLE" };
 
-  const numbers = match[1]!.split(NUMBER_SEPARATOR).filter(Boolean);
+  const numbers = match[1]!.split(NUMBERS_PART_SEPARATOR).filter(Boolean);
   const twos = numbers.filter((n) => n.length === 2);
   const threes = numbers.filter((n) => n.length === 3);
   if (twos.length === 0 || threes.length === 0) return { issue: "UNREADABLE" };
@@ -818,9 +840,16 @@ function parseLine(raw: string, fallback: Currency = "LAK", dashNumbers = false)
   if (byDigits) return byDigits;
 
   // = คั่นระหว่างเลขด้วย — = ตัวสุดท้ายคั่นยอด: "00=20=400=ໂຕ10ພ.ບ.ລ" = "00,20,400=ໂຕ10ພ.ບ.ລ"
+  // หรือ ໂຕ / ຮູ / ປ່ອງ คั่นยอดแทน =: "324=364=47ໂຕ10" = "324,364,47ໂຕ10"
   // ต้องมี ໂຕ / ຮູ / ປ່ອງ หน้ายอด หรือเลข 3 ตัวขึ้นไป — "32=100=200" ยังกำกวม (100 อาจเป็นยอด)
   const equalsParts = raw.split("=");
   const equalsNumbers = equalsParts.slice(0, -1);
+  const equalsLast = equalsParts.at(-1)!;
+  const equalsEach =
+    equalsNumbers.length >= 1 &&
+    equalsNumbers.every((part) => /^\s*\d{2,3}\s*$/.test(part)) &&
+    EACH_WORD.test(equalsLast) &&
+    /^\s*\d{2,3}[\s.,\-/_]*$/u.test(equalsLast.split(EACH_WORD)[0] ?? "");
   // ; คั่นเลข + ขีดตัวเดียวคั่นยอด: "20;25-5" = "20,25=5" (ขีดคั่นเลขในโพยนี้ + หลังขีดเป็นเลข 2-3 ตัว = ไม่ใช่ยอด)
   const semicolonDash = raw.match(SEMICOLON_DASH_LINE);
   // : คั่นทั้งเลขและยอด + คำกำกับท้ายยอด: "23:63:20ບລ" = "23,63=20ບລ"
@@ -829,18 +858,21 @@ function parseLine(raw: string, fallback: Currency = "LAK", dashNumbers = false)
   const line =
     colonSuffix && (colonMark?.position || colonMark?.currency)
       ? `${colonSuffix[1]!.replace(/[;:]/g, ",")}=${colonSuffix[2]}${colonSuffix[3]}`
-      :
-    equalsNumbers.length >= 2 &&
-    equalsNumbers.every((part) => /^\s*\d{2,3}\s*$/.test(part)) &&
-    (equalsNumbers.length >= 3 || AMOUNT_EACH_PREFIX.test(equalsParts.at(-1)!.trim()))
-      ? `${equalsParts.slice(0, -1).join(",")}=${equalsParts.at(-1)}`
-      : semicolonDash && !(dashNumbers && /^\d{2,3}$/.test(semicolonDash[2]!.trim()))
-        ? `${semicolonDash[1]!.replace(/;/g, ",")}=${semicolonDash[2]}`
-        : raw;
+      : equalsEach
+        ? equalsParts.join(",")
+        : equalsNumbers.length >= 2 &&
+            equalsNumbers.every((part) => /^\s*\d{2,3}\s*$/.test(part)) &&
+            (equalsNumbers.length >= 3 || AMOUNT_EACH_PREFIX.test(equalsLast.trim()))
+          ? `${equalsParts.slice(0, -1).join(",")}=${equalsLast}`
+          : semicolonDash && !(dashNumbers && /^\d{2,3}$/.test(semicolonDash[2]!.trim()))
+            ? `${semicolonDash[1]!.replace(/;/g, ",")}=${semicolonDash[2]}`
+            : raw;
   // มี ໂຕ / ຮູ / hu คั่นยอดแล้ว (ไม่มี =) → ; : ที่เหลือคั่นระหว่างเลข: "06;46;506 hu 20" = "06,46,506=20"
   const each = !line.includes("=") && EACH_WORD.test(line);
   // เลขเดียว + ขีดล่างตัวเดียว + ยอด: "22_10" = "22=10" (หลายขีด "04_44_84_=20" ยังเป็นตัวคั่นเลข)
   const underscore = !each && UNDERSCORE_LINE.test(line);
+  // + ตัวเดียวคั่นเลขกับยอด: "02+10" = "02=10" (หลาย + "02+42+82=10" ยังเป็นตัวคั่นเลข)
+  const plus = !each && !underscore && PLUS_LINE.test(line);
   const thousand =
     !each && !/[=;:]/.test(line)
       ? (line.match(THOUSAND_FORMAT_TAIL) ?? line.match(THOUSAND_TAIL) ?? line.match(TIMES_TAIL) ?? line.match(SLASH_TAIL) ?? line.match(SINGLE_DIGIT_TAIL))
@@ -853,9 +885,11 @@ function parseLine(raw: string, fallback: Currency = "LAK", dashNumbers = false)
       ? `${thousand[1]}=${thousand[2]}`
       : underscore
         ? line.replace("_", "=")
-        : single
-          ? line.replace(/^[^=]*/, (numbers) => numbers.replace(/[;:]/g, ","))
-          : line;
+        : plus
+          ? line.replace("+", "=")
+          : single
+            ? line.replace(/^[^=]*/, (numbers) => numbers.replace(/[;:]/g, ","))
+            : line;
   const parts = text.split(/[=;:]/);
   if (parts.length > 2) return { issue: "UNREADABLE" };
 
@@ -895,7 +929,7 @@ function parseLine(raw: string, fallback: Currency = "LAK", dashNumbers = false)
     }
   }
 
-  let numbers = numbersPart.split(NUMBER_SEPARATOR).filter(Boolean);
+  let numbers = numbersPart.split(NUMBERS_PART_SEPARATOR).filter(Boolean);
   if (numbers.length === 0) return { issue: "UNREADABLE" };
   if (!numbers.every((n) => /^\d{2,3}$/.test(n))) return { issue: "BAD_NUMBER" };
 
@@ -941,7 +975,7 @@ const HUNDREDS_RANGE = /(\d)\s*(?:ຮອດ|ເຖິງ|ถึง)\s*(\d)/gu;
  * หรือหลัง "ໂຕยอด" (มีคำกำกับหรือช่องว่างต่อท้าย) เป็นเลขชุดใหม่ที่มี ໂຕ ของตัวเอง: "08 48 88 ໂຕ10ພັນ708 748 788 ໂຕ5"
  */
 const MULTI_GROUP_BREAK =
-  /(?<=[=:]\s*\d[^\s=:]*(?:\s+[^\d\s=:]+)?)\s+[.,\-/_]*\s*(?=\d{2,3}(?:\s*[.,\-/_]\s*\d{2,3})*\s*[.,\-/_]?\s*[=:])|(?<=[=:]\s*\d[\d.,]*(?:\s*[*x×]\s*\d[\d.,]*)?[^\d\s=:/]*)\s*\/\s*(?=\d{2,3}(?:\s*[.,\-_]\s*\d{2,3})+\s*[.,\-_]?\s*[=:])|(?<=(?:ໂຕ|ຕົວ|ตัว|โต|[Tt][Oo]|ປ່ອງ|ປອງ|ป่อง|ຮູ|ຮ|รู|(?<![\p{L}\p{M}])(?:ຕ|ต))\s*(?:ລະ|ละ)?\s*\d[\d.,]*(?:[^\d\s=:]+\s*|\s+))(?=\d{2,3}(?:\s*[.,\-/_\s]\s*\d{2,3})*\s*[.,\-/_]?\s*(?:ໂຕ|ຕົວ|ตัว|โต|[Tt][Oo]|ປ່ອງ|ປອງ|ป่อง|ຮູ|ຮ|รู|(?<![\p{L}\p{M}])(?:ຕ|ต))\s*(?:ລະ|ละ)?\s*\d)/u;
+  /(?<=[=:]\s*\d[^\s=:]*(?:\s+[^\d\s=:]+)?)\s+[.,\-/_]*\s*(?=\d{2,3}(?:\s*[.,\-/_*×]\s*\d{2,3})*\s*[.,\-/_*×]?\s*[=:])|(?<=[=:]\s*\d[\d.,]*(?:\s*[*x×]\s*\d[\d.,]*)?[^\d\s=:/]*)\s*\/\s*(?=\d{2,3}(?:\s*[.,\-_*×]\s*\d{2,3})+\s*[.,\-_*×]?\s*[=:])|(?<=(?:ໂຕ|ຕົວ|ตัว|โต|[Tt][Oo]|ປ່ອງ|ປອງ|ป่อง|ຮູ|ຮ|รู|(?<![\p{L}\p{M}])(?:ຕ|ต))\s*(?:ລະ|ละ)?\s*\d[\d.,]*(?:[^\d\s=:]+\s*|\s+))(?=\d{2,3}(?:\s*[.,\-/_\s*×]\s*\d{2,3})*\s*[.,\-/_*×]?\s*(?:ໂຕ|ຕົວ|ตัว|โต|[Tt][Oo]|ປ່ອງ|ປອງ|ป่อง|ຮູ|ຮ|รู|(?<![\p{L}\p{M}])(?:ຕ|ต))\s*(?:ລະ|ละ)?\s*\d)/u;
 /**
  * หลายชุด "เลข-ยอดK" (ไม่มี =) ในบรรทัดเดียว คั่นด้วยช่องว่างหรือติดกัน: "36-39-100,000K 436-439-25,000K" · "76-79-200B476-479-50B" → แยกทีละชุด
  * ยอดต้องลงท้ายด้วย k / ພັນ / ฿ / ບາດ ทั้งสองชุด (ดู THOUSAND_TAIL) — ชุดหลังไม่มียอดของตัวเองไม่แยก
@@ -953,13 +987,13 @@ const MULTI_GROUP_BREAK =
 const MID_DIGIT_BREAK =
   /(?<=\d{2,3}\s*[-._,]\s*(?<!\d)\d)\s*[-._,]\s*(?=\d{2,3}(?:\s*[-._,]\s*\d{2,3})*\s*[=:;])/u;
 const THOUSAND_GROUP_BREAK =
-  /(?<=\d\s*(?:k|ພັນ|ພ|พัน|พ|฿|baht|b|บาท|บาด|ບາດ))\s*(?=\d{2,3}(?:\s*[.,\-/_]\s*\d{2,3})*\s*[.,\-/_]\s*\d[\d,.]*\s*(?:k|ພັນ|ພ|พัน|พ|฿|baht|b|บาท|บาด|ບາດ))/iu;
+  /(?<=\d\s*(?:k|ພັນ|ພ|พัน|พ|฿|baht|b|บาท|บาด|ບາດ))\s*(?=\d{2,3}(?:\s*[.,\-/_*×]\s*\d{2,3})*\s*[.,\-/_]\s*\d[\d,.]*\s*(?:k|ພັນ|ພ|พัน|พ|฿|baht|b|บาท|บาด|ບາດ))/iu;
 /**
  * หลัง "ยอด฿/k + คำกำกับ" (ไม่มี =) เว้นวรรคแล้วเป็นชุดใหม่ที่มี = ของตัวเอง:
  * "594-775-676-541-100฿เลขบนไทย 41=300฿เลขล่างไทย" → "594-…-100฿เลขบนไทย" + "41=300฿เลขล่างไทย"
  */
 const SUFFIX_GROUP_BREAK =
-  /(?<=\d\s*(?:k|ພັນ|ພ|พัน|พ|฿|baht|b|บาท|บาด|ບາດ)[\p{L}\p{M}]*)\s+(?=\d{2,3}(?:\s*[.,\-/_]\s*\d{2,3})*\s*[=:]\s*\d)/iu;
+  /(?<=\d\s*(?:k|ພັນ|ພ|พัน|พ|฿|baht|b|บาท|บาด|ບາດ)[\p{L}\p{M}]*)\s+(?=\d{2,3}(?:\s*[.,\-/_*×]\s*\d{2,3})*\s*[=:]\s*\d)/iu;
 /** หลายรายการ "เลข-ยอด." คั่นด้วย / ในบรรทัดเดียว: "528-3./ 628-3./ 521-2./" · "21-5×5. /61-5×5." → แยกทีละรายการ */
 const SLASH_DASH_ENTRIES =
   /^\/?\s*\d{2,3}\s*-\s*\d[\d,]*(?:\s*[*x×]\s*\d[\d,]*)?\s*\.?(?:\s*\/\s*\d{2,3}\s*-\s*\d[\d,]*(?:\s*[*x×]\s*\d[\d,]*)?\s*\.?)+\s*\/?$/u;
@@ -977,7 +1011,7 @@ const MARK_FIRST_AMOUNT_LINE = /^[=:]\s*([^\d=:;]+?)\s*(\d[\d.,*x× ]*?)\s*([^\d
 /** บน ล่าง 50×50 / ລ່າງ 20 — ฝั่ง (ตรวจด้วย readSuffix) + ยอด ไม่มีเลขแทง → [ทั้งหมด, ฝั่ง, ยอด, คำกำกับท้าย] */
 const SIDE_LEAD_AMOUNT_LINE = /^([^\d=:;]+?)\s*(\d[\d.,]*(?:\s*[*x×]\s*\d[\d.,]*)?)\s*([^\d=:;]*)$/iu;
 /** 29 100 ล่าง / 29 39 100ລ່າງ — เลข (เว้นวรรค/ตัวคั่น) + ยอดตัวท้าย + คำกำกับ → [ทั้งหมด, เลข, ยอด, คำกำกับ] */
-const NUMBERS_AMOUNT_MARK_LINE = /^(\d{2,3}(?:[\s.,\-_]+\d{2,3})*)\s+(\d[\d.,]*)\s*([^\d=:;*x×]+)$/iu;
+const NUMBERS_AMOUNT_MARK_LINE = /^(\d{2,3}(?:[\s.,\-_*×]+\d{2,3})*)\s+(\d[\d.,]*)\s*([^\d=:;*x×]+)$/iu;
 /** 988 *3 ประตู ตัวละ430 — เลข + ×จำนวนประตู + (ตัวละ) ยอด → [ทั้งหมด, เลข, จำนวนประตู, ยอด, คำกำกับท้าย] */
 const DOORS_FIRST_LINE = new RegExp(
   String.raw`^(\d{2,3}(?:[\s.,\-_]+\d{2,3})*)\s*[=:]?\s*[*x×]\s*(\d)\s*(?:ประตู|ประตุ|ป\.?ต\.?|ປະຕູ|ປ\.?ຕ\.?)\s*[=:]?\s*(?:ໂຕ|ຕົວ|ตัว|โต|ป่อง|ປ່ອງ|ตรง|ຕົງ)?\s*(?:ລະ|ລ່ະ|ละ|ล่ะ)?\s*(${AMOUNT})(\D*)$`,
@@ -1002,6 +1036,12 @@ const MARK_AFTER_NUMBERS = /^(.*\d)\s*([^\d\s][^\d]*)$/u;
 /** เลขที่บิลที่ลูกค้าบอกไว้เฉย ๆ: "บิล61" · "ບິນ 12" · "bill#3" — หมายเหตุ ไม่ใช่รายการแทง */
 const BILL_NOTE = /^(?:บิล|บิน|ບິນ|ບິລ|ບີນ|bill|bil)\s*(?:ที่|ທີ່|ທີ|no\.?)?\s*[#.:-]?\s*\d{1,6}$/iu;
 /**
+ * ຫຼັກ5 ຫຼັກ2 ໂຕ 5 / ຫລັກ 5 ກັບ ຫລັກ 2 = 5 = หลายหลักร้อยที่ใช้ยอดเดียวกัน → "ຫຼັກ5,2 ໂຕ 5"
+ * (ถ้ามี = หรือ ໂຕ คั่นระหว่าง ຫຼັກ ตัวแรกกับตัวที่สอง จะไม่รวม — เช่น "ຫຼັກ5=5 ຫຼັກ2=10" ยังแยกกัน)
+ */
+const REPEATED_HUNDREDS =
+  /(?<=(?:ຫລັກ|ຫຼັກ|ລັກ|หลัก|ลัก|luk)[\s/.,\-_\d]*\d)\s*(?:[,./\-_&]|ກັບ|ແລະ|กับ|และ|kup|kap|and)?\s*(?:(?:ໃສ່|ຕື່ມ|ເອົາ|ຈັບ|ใส่|เติม|เอา|จับ)\s*)?(?:ຫລັກ|ຫຼັກ|ລັກ|หลัก|ลัก|luk)[\s/.,\-_]*(?=\d)/giu;
+/**
  * รายการ + ຫລັກ ในบรรทัดเดียว (กี่ชุดก็ได้): "16.56.96=10₭ ຫລັກ 8=2₭" → [รายการ, ຫລັກ…]
  * · "11-51-91=10 ຫລັກ5=10 ....| 12-52=5 ຫລັກ6=3" → แยกก่อนทุก ຫລັກ (ชุดถัดไปแยกด้วย MULTI_GROUP_BREAK)
  */
@@ -1015,15 +1055,21 @@ const INLINE_TOTAL = /^(.*\d\D*?)\s+((?:ລວມ|รวม|ลวม|ລາວ|
 /** ລວມ ติดท้ายยอดไม่เว้นวรรค: "ປ່ອງ20ລວມ160" → ["ປ່ອງ20", "ລວມ160"] (ລາວ ติดยอดยังเป็นคำกำกับ ไม่แยก) */
 const ATTACHED_TOTAL = /^(.*\d\D*?)((?:ລວມ|รวม|ลวม)[^\d]*\d[^=;:]*)$/u;
 /**
- * เลข 3 ตัวขึ้นไปคั่นด้วย ; หรือ : ล้วน ไม่มียอด: "10;50;90;210" = เลขล้วน รอยอดบรรทัดล่าง (Hu 20)
- * (2 ตัว "772;5" / "20;25" ยังเป็น เลข;ยอด)
+ * เลข 3 ตัวขึ้นไปคั่นด้วย ; : * หรือ × ล้วน ไม่มียอด: "10;50;90;210" · "10*50*90" = เลขล้วน รอยอดบรรทัดล่าง (Hu 20)
+ * (2 ตัว "772;5" / "20;25" ยังเป็น เลข;ยอด และ "50*50" ยังเป็นยอด บน×ล่าง)
  */
 /** เลขหลายตัว (เว้นวรรค/ตัวคั่น) แล้ว =ยอด: "65 68 62 67 60 69 63=1.000" — ดู sharesBelow ใน parseTicket */
-const BLOCK_AMOUNT_LINE = /^(\d{2,3}(?:[\s.,\-_]+\d{2,3})+)\s*=\s*\d/u;
+const BLOCK_AMOUNT_LINE = /^(\d{2,3}(?:[\s.,\-_*×]+\d{2,3})+)\s*=\s*\d/u;
 /** เลขตัวเดียวหรือหลายตัว แล้ว =ยอด / :ยอด (มีคำกำกับหน้ายอดได้ เช่น "=ບລ30"): "23 023 923 823 =10" */
-const NUMBERS_AMOUNT_LINE = /^\d{2,3}(?:[\s.,\-/_]+\d{2,3})*[\s.,\-/_]*[=:]\s*[^=:]*\d/u;
-const SEMICOLON_NUMBERS =/^\d{2,3}(?:\s*[;:]\s*\d{2,3}){2,}\s*[;:]?$/;
-const semicolonNumbers = (text: string) => (SEMICOLON_NUMBERS.test(text) ? text.replace(/[;:]/g, ",") : text);
+const NUMBERS_AMOUNT_LINE = /^\d{2,3}(?:[\s.,\-/_*×]+\d{2,3})*[\s.,\-/_*×]*[=:]\s*[^=:]*\d/u;
+const SEMICOLON_NUMBERS = /^\d{2,3}(?:\s*[;:]\s*\d{2,3}){2,}\s*[;:]?$/;
+const STAR_NUMBERS = /^\d{2,3}(?:\s*[*×]\s*\d{2,3}){2,}\s*[*×]?$/;
+const semicolonNumbers = (text: string) =>
+  SEMICOLON_NUMBERS.test(text)
+    ? text.replace(/[;:]/g, ",")
+    : STAR_NUMBERS.test(text)
+      ? text.replace(/[*×]/g, ",")
+      : text;
 /** เลข-ยอด แบบง่าย: "97-20" · "23.5" — ใช้ดูว่าโพยนี้เขียนยอดหลังขีด/จุด (ดู SPLIT_AMOUNT_LINE) */
 const SIMPLE_BET_LINE = /^\d{2,3}\s*[.\-]\s*\d{1,3}$/;
 /**
@@ -1079,7 +1125,7 @@ function parseHundredsLine(
   const parts = body.split(/[=;:]/);
   if (parts.length > 2) return { issue: "UNREADABLE" };
 
-  const digits = parts[0].split(NUMBER_SEPARATOR).filter(Boolean);
+  const digits = parts[0].split(parts.length === 2 ? NUMBERS_PART_SEPARATOR : NUMBER_SEPARATOR).filter(Boolean);
   if (digits.length === 0 || !digits.every((d) => /^\d$/.test(d))) return { issue: "BAD_NUMBER" };
   if (parts.length === 1) return { hundreds: [...new Set(digits)] };
   if (bases.length === 0) return { issue: "UNREADABLE" };
@@ -1255,6 +1301,7 @@ function readTicket(input: string, options: ParseOptions, wide: boolean): Parsed
     const tail = total && totalOf(total[2]) && (/\d/.test(total[1]) || readSuffix(total[1])?.position) ? total[2] : null;
     if (tail) text = total![1];
     return text
+      .replace(REPEATED_HUNDREDS, ",")
       .split(INLINE_HUNDREDS)
       // หลายชุด "เลข=ยอด" ในบรรทัดเดียว: "10.50=3 510.550=1" → แยกทีละชุด (เลขแถวเดิม)
       .flatMap((part) => part.split(MULTI_GROUP_BREAK))
@@ -1275,6 +1322,10 @@ function readTicket(input: string, options: ParseOptions, wide: boolean): Parsed
   const awaitsBelow = new Set<number>();
   const numberTokens = (text: string) => {
     const tokens = semicolonNumbers(text).split(NUMBER_SEPARATOR).filter(Boolean);
+    return tokens.length > 0 && tokens.every((t) => /^\d{2,3}$/.test(t)) ? tokens : null;
+  };
+  const splitNumbers = (text: string) => {
+    const tokens = text.split(NUMBERS_PART_SEPARATOR).filter(Boolean);
     return tokens.length > 0 && tokens.every((t) => /^\d{2,3}$/.test(t)) ? tokens : null;
   };
   // บรรทัดยอดที่คำกำกับอยู่หน้ายอด: "=ล่าง200" · ":ບລ 20" = "=200ล่าง" (ฝั่ง/สกุลเงินท้ายยอดแบบเดียวกับที่อ่านได้อยู่แล้ว)
@@ -1338,7 +1389,7 @@ function readTicket(input: string, options: ParseOptions, wide: boolean): Parsed
     // บรรทัดที่คั่นเลขด้วยตัวอื่นแล้วปิดท้ายด้วย -ยอด หรือ /ยอด ("08.48.88-20" · "19 59 99/50") มียอดของตัวเอง
     if (DASH_LINE.test(text) && (!dashNumbers || tokens.length > 2)) return false;
     if (SLASH_AMOUNT_LINE.test(text) && (!slashNumbers || tokens.length > 2)) return false;
-    if (UNDERSCORE_LINE.test(text)) return false;
+    if (UNDERSCORE_LINE.test(text) || PLUS_LINE.test(text)) return false;
     if (tokens.length >= 4 || tokens.length === 1) return true;
     return !/\d\s+\d/.test(text);
   };
@@ -1360,14 +1411,14 @@ function readTicket(input: string, options: ParseOptions, wide: boolean): Parsed
     const candidate = ruled.replace(EACH_WORD, "="); // "03-43-83ໂຕ30" = "03-43-83=30"
     if (NUMBERS_AMOUNT_LINE.test(candidate)) return true;
     const dash = candidate.match(DASH_LINE);
-    if (dash && (!/^\d{2,3}$/.test(dash[2]!.trim()) || !dashNumbers) && numberTokens(dash[1]!) !== null) return true;
+    if (dash && (!/^\d{2,3}$/.test(dash[2]!.trim()) || !dashNumbers) && splitNumbers(dash[1]!) !== null) return true;
     const tailMatch =
       candidate.match(THOUSAND_FORMAT_TAIL) ??
       candidate.match(THOUSAND_TAIL) ??
       candidate.match(TIMES_TAIL) ??
       candidate.match(SLASH_TAIL) ??
       candidate.match(SINGLE_DIGIT_TAIL);
-    return tailMatch !== null && numberTokens(tailMatch[1]!) !== null;
+    return tailMatch !== null && splitNumbers(tailMatch[1]!) !== null;
   };
   const sharesBelow = new Set<number>();
   for (let i = segments.length - 1, next = false; i >= 0; i--) {
@@ -1382,7 +1433,7 @@ function readTicket(input: string, options: ParseOptions, wide: boolean): Parsed
   // "55 58 52 57 50 59 53 / … / 65 68 62 67 60 69 63=1.000" — ตัวท้ายของบรรทัดบนเป็นเลข ไม่ใช่ยอด ({N} {A})
   segments.forEach(({ original }, index) => {
     const amountLine = original.match(BLOCK_AMOUNT_LINE);
-    const width = amountLine ? numberTokens(amountLine[1]!)?.length ?? 0 : 0;
+    const width = amountLine ? splitNumbers(amountLine[1]!)?.length ?? 0 : 0;
     if (width < 4) return;
     for (let i = index - 1; i >= 0 && numberTokens(segments[i]!.original)?.length === width; i--) {
       awaitsBelow.add(i);
@@ -1399,7 +1450,7 @@ function readTicket(input: string, options: ParseOptions, wide: boolean): Parsed
     const split = entry.search(/[=:](?!.*[=:])/u);
     const amountText = entry.slice(split + 1).trim();
     // เลขต้องมีจำนวนหลักเท่ากับเลขในบรรทัดบน — "32.72=300 / 399" เลข 3 ตัวใต้เลข 2 ตัว = คนละรายการ (ยังไม่มียอด)
-    const widths = new Set(numberTokens(entry.slice(0, split))?.map((n) => n.length) ?? []);
+    const widths = new Set(splitNumbers(entry.slice(0, split))?.map((n) => n.length) ?? []);
     const run: number[] = [];
     let end = index + 1;
     for (; end < segments.length; end++) {
@@ -1474,6 +1525,12 @@ function readTicket(input: string, options: ParseOptions, wide: boolean): Parsed
       addDeclared(tailValue);
       return;
     }
+    // วันที่/เดือนไม่มีปี ("7/10" · "18.12.ລາວ" · "ລາວ 18/12") = หัววันที่หวยออก ไม่ใช่รายการแทง (ต้องตรวจก่อนตัด ລາວ / แปลง / เป็น =)
+    if (SHORT_DATE_LINE.test(text)) {
+      notes.push(original);
+      gap = false;
+      return;
+    }
     // ລາວ03-43-83=5 = ชื่อหวยนำหน้ารายการ (ไม่ใช่ ລວມ) → ตัดชื่อทิ้งแล้วอ่านเป็นรายการ
     const laoLabel = text.match(TOTAL_LINE);
     if (laoLabel && laoBetLine(text, laoLabel)) text = text.replace(LAO_PREFIX, "").replace(/^[\s:/.\-]+/, "");
@@ -1497,7 +1554,7 @@ function readTicket(input: string, options: ParseOptions, wide: boolean): Parsed
       text = `${spaced[1]!.trim()}=${spaced[2]}${spaced[3]!.trim()}`;
     }
     const carried = carryAbove.get(index);
-    if (carried !== undefined && /^[\d\s.,\-_]+$/.test(text)) text = `${text}=${carried}`;
+    if (carried !== undefined && /^[\d\s.,\-_*×]+$/.test(text)) text = `${text}=${carried}`;
     text = semicolonNumbers(text.replace(EQUALS_AS_SEPARATOR, "$1-"));
     if (dotAmounts && isDotAmount(text)) text = text.replace(DOT_AMOUNT_LINE, "$1=$2");
     if (splitAmounts) text = text.replace(SPLIT_AMOUNT_LINE, (_, number: string, a: string, b: string) => `${number}=${Number(a) + Number(b)}`);
@@ -1756,7 +1813,17 @@ function readTicket(input: string, options: ParseOptions, wide: boolean): Parsed
     const sameLine = lineBets?.line === line && lineBets.numbers.length > 0 ? [...new Set(lineBets.numbers)] : null;
     const bases = prev?.numbers ?? sameLine ?? [...new Set(bets.filter((bet) => bet.digits === 2).map((bet) => bet.number))];
     if (HUNDREDS_LINE.test(text)) lineBets = null;
-    const hundreds = parseHundredsLine(text, bases, fallback);
+    const hundredsRaw = parseHundredsLine(text, bases, fallback);
+    // ຫລັກ ต่อท้ายรายการในบรรทัดเดียวกันที่ไม่ระบุยอดของตัวเอง ("08 48 88 ໂຕ 20 ຫລັກ9") → ใช้ยอดเดียวกับรายการในบรรทัดนั้น
+    const hundreds: LineResult | { hundreds: string[] } | null =
+      hundredsRaw && "hundreds" in hundredsRaw && sameLine && lastAmount?.line === line
+        ? lastAmount.amount.position === "BOTTOM" && !threeDigitBottom
+          ? { issue: "THREE_DIGIT_BOTTOM" }
+          : (() => {
+              const res = stakesFor(withHundreds(hundredsRaw.hundreds, sameLine), lastAmount.amount);
+              return "issue" in res ? res : { ...res, amount: lastAmount.amount };
+            })()
+        : hundredsRaw;
     if (hundreds && "hundreds" in hundreds) {
       // ລັກ2 ไม่มียอด — ต้องมีเลขฐานด้านบน แล้วรอยอดจากบรรทัดท้ายชุด
       const issue: ParseIssue = { code: prev ? "NO_AMOUNT" : "UNREADABLE", line, text: original };

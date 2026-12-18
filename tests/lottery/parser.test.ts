@@ -2827,3 +2827,373 @@ describe("บรรทัดเลข 2 ตัวคั่นด้วยขี�
     expect(brief(parseTicket("35-50\n\n24\nຮູ30").bets)).toEqual(["35 TOP LAK 50000", "24 TOP LAK 30000"]);
   });
 });
+
+describe("คั่นเลขด้วย * หรือ × (10*50*90*29*69*15*55*95*25*65=30)", () => {
+  test("โพยเต็มในรูป: 10*50*90*29*69*15*55*95*25*65=30 → 10 เลข บน เลขละ 30,000 กีบ รวม 300,000 กีบ", () => {
+    const ticket = parseTicket("10*50*90*29*69*15*55*95*25*65=30");
+    expect(ticket.issues).toEqual([]);
+    expect(ticket.needsReview).toBe(false);
+    expect(brief(ticket.bets)).toEqual([
+      "10 TOP LAK 30000",
+      "50 TOP LAK 30000",
+      "90 TOP LAK 30000",
+      "29 TOP LAK 30000",
+      "69 TOP LAK 30000",
+      "15 TOP LAK 30000",
+      "55 TOP LAK 30000",
+      "95 TOP LAK 30000",
+      "25 TOP LAK 30000",
+      "65 TOP LAK 30000",
+    ]);
+    expect(ticket.typedTotal).toBe(300);
+  });
+
+  test("รูปแบบอื่น (* / × คั่นเลข · บน×ล่าง · หลายชุด · รอยอดด้านล่าง · 50*50 ยังเป็นยอด บน×ล่าง)", () => {
+    expect(brief(parseTicket("10*50=30").bets)).toEqual(["10 TOP LAK 30000", "50 TOP LAK 30000"]);
+    expect(brief(parseTicket("10*50*90=30*20").bets)).toEqual([
+      "10 TOP LAK 30000",
+      "10 BOTTOM LAK 20000",
+      "50 TOP LAK 30000",
+      "50 BOTTOM LAK 20000",
+      "90 TOP LAK 30000",
+      "90 BOTTOM LAK 20000",
+    ]);
+    expect(brief(parseTicket("10×50×90=30฿").bets)).toEqual(["10 TOP THB 30", "50 TOP THB 30", "90 TOP THB 30"]);
+    expect(brief(parseTicket("10*50*=30ບລ").bets)).toEqual([
+      "10 TOP LAK 30000",
+      "10 BOTTOM LAK 30000",
+      "50 TOP LAK 30000",
+      "50 BOTTOM LAK 30000",
+    ]);
+    expect(brief(parseTicket("10*50*90 ໂຕ 30").bets)).toEqual(["10 TOP LAK 30000", "50 TOP LAK 30000", "90 TOP LAK 30000"]);
+    expect(brief(parseTicket("10*50*90-30").bets)).toEqual(["10 TOP LAK 30000", "50 TOP LAK 30000", "90 TOP LAK 30000"]);
+    expect(brief(parseTicket("10*50*90/30").bets)).toEqual(["10 TOP LAK 30000", "50 TOP LAK 30000", "90 TOP LAK 30000"]);
+    expect(brief(parseTicket("10*50=30 29*69=20").bets)).toEqual([
+      "10 TOP LAK 30000",
+      "50 TOP LAK 30000",
+      "29 TOP LAK 20000",
+      "69 TOP LAK 20000",
+    ]);
+    expect(brief(parseTicket("10*50*90\nຮູ30").bets)).toEqual(["10 TOP LAK 30000", "50 TOP LAK 30000", "90 TOP LAK 30000"]);
+    expect(brief(parseTicket("10*50*90\n29*69=30").bets)).toEqual([
+      "10 TOP LAK 30000",
+      "50 TOP LAK 30000",
+      "90 TOP LAK 30000",
+      "29 TOP LAK 30000",
+      "69 TOP LAK 30000",
+    ]);
+    expect(brief(parseTicket("10*50*90\nຫລັກ 2=5").bets)).toEqual(["210 TOP LAK 5000", "250 TOP LAK 5000", "290 TOP LAK 5000"]);
+    expect(brief(parseTicket("10*50*90=30\n29*69*15*55").bets)).toEqual(
+      ["10", "50", "90", "29", "69", "15", "55"].map((n) => `${n} TOP LAK 30000`),
+    );
+
+    // 50*50 ใต้เลขยังเป็นยอด บน×ล่าง และอยู่เดี่ยว ๆ ยังอ่านไม่ออก (ไม่ถือเป็นเลข 2 ตัว)
+    expect(brief(parseTicket("08 48 88\n50*50").bets)).toEqual([
+      "08 TOP LAK 50000",
+      "08 BOTTOM LAK 50000",
+      "48 TOP LAK 50000",
+      "48 BOTTOM LAK 50000",
+      "88 TOP LAK 50000",
+      "88 BOTTOM LAK 50000",
+    ]);
+    expect(parseTicket("50*50").issues.map((i) => i.code)).toEqual(["UNREADABLE"]);
+    expect(parseTicket("10*3=30").issues.map((i) => i.code)).toEqual(["BAD_NUMBER"]);
+    expect(parseTicket("10*50*90").issues.map((i) => i.code)).toEqual(["NO_AMOUNT"]);
+  });
+});
+
+describe("ล้าง / ລ້າງ / ลาง (พิมพ์ไม้โทแทนไม้เอกหรือไม่มีวรรณยุกต์) = ล่าง / ລ່າງ", () => {
+  test("โพยเต็มในรูป: 39.69=350฿บนล้าง → 4 รายการ (บนและล่าง) รวม 1,400 บาท", () => {
+    const ticket = parseTicket("39.69=350฿บนล้าง");
+    expect(ticket.issues).toEqual([]);
+    expect(ticket.needsReview).toBe(false);
+    expect(brief(ticket.bets)).toEqual([
+      "39 TOP THB 350",
+      "39 BOTTOM THB 350",
+      "69 TOP THB 350",
+      "69 BOTTOM THB 350",
+    ]);
+    expect(ticket.typedTotal).toBe(1400);
+  });
+
+  test("รูปแบบอื่น (ล้าง / ลา้ง / ลาง / ລ້າງ / ລາ້ງ · บน-ล่าง · ฝั่งแยก · 3 ตัวลงล่างยังรอตรวจ)", () => {
+    expect(brief(parseTicket("39.69=350ล้าง").bets)).toEqual(["39 BOTTOM LAK 350000", "69 BOTTOM LAK 350000"]);
+    expect(brief(parseTicket("39=350฿บนลา้ง").bets)).toEqual(["39 TOP THB 350", "39 BOTTOM THB 350"]);
+    expect(brief(parseTicket("39=350฿บนลาง").bets)).toEqual(["39 TOP THB 350", "39 BOTTOM THB 350"]);
+    expect(brief(parseTicket("39=350฿ลาง").bets)).toEqual(["39 BOTTOM THB 350"]);
+    expect(brief(parseTicket("39=350ບົນລ້າງ").bets)).toEqual(["39 TOP LAK 350000", "39 BOTTOM LAK 350000"]);
+    expect(brief(parseTicket("39=350ລາ້ງ").bets)).toEqual(["39 BOTTOM LAK 350000"]);
+    expect(brief(parseTicket("39=บน30ล้าง10").bets)).toEqual(["39 TOP LAK 30000", "39 BOTTOM LAK 10000"]);
+    expect(brief(parseTicket("39=2ล้าง5").bets)).toEqual(["39 BOTTOM LAK 5000"]);
+    expect(parseTicket("139=350ล้าง").issues.map((i) => i.code)).toEqual(["THREE_DIGIT_BOTTOM"]);
+  });
+});
+
+describe("ยอดรวมที่คำว่า ລວມ / รวม อยู่ท้ายตัวเลข (560ລວມ)", () => {
+  test("โพยเต็มในรูป: 41*82*84*06*47*88*15*97=70 / ==== / 560ລວມ / ອີ່ມີ່ → 8 เลข รวม 560,000 กีบตรงกัน", () => {
+    const ticket = parseTicket("41*82*84*06*47*88*15*97=70\n====\n560ລວມ\nອີ່ມີ່");
+    expect(ticket.issues).toEqual([]);
+    expect(ticket.needsReview).toBe(false);
+    expect(brief(ticket.bets)).toEqual(
+      ["41", "82", "84", "06", "47", "88", "15", "97"].map((n) => `${n} TOP LAK 70000`),
+    );
+    expect(ticket.typedTotal).toBe(560);
+    expect(ticket.declaredTotal).toBe(560);
+    expect(ticket.notes).toEqual(["====", "ອີ່ມີ່"]);
+  });
+
+  test("รูปแบบอื่น (ไม่มีเส้นคั่น · รวม / total · มี = · มีสกุลเงิน · ยอดไม่ตรงแจ้ง TOTAL_MISMATCH)", () => {
+    for (const total of ["560ລວມ", "560 ລວມ", "560รวม", "=560ລວມ", "560.000ລວມ", "560 total", "560ລວມກີບ"]) {
+      const ticket = parseTicket(`41*82*84*06*47*88*15*97=70\n${total}`);
+      expect([total, ticket.issues, ticket.declaredTotal]).toEqual([total, [], 560]);
+    }
+    const thb = parseTicket("41.82=70\n140฿รวม");
+    expect(thb.issues).toEqual([]);
+    expect(brief(thb.bets)).toEqual(["41 TOP THB 70", "82 TOP THB 70"]);
+    expect(thb.declaredTotal).toBe(140);
+
+    expect(parseTicket("41*82=70\n100ລວມ").issues.map((i) => i.code)).toEqual(["TOTAL_MISMATCH"]);
+  });
+});
+
+describe("ຫຼັກ ซ้ำหลายตัวในชุดเดียวใช้ยอดร่วมกัน (ຫຼັກ5 ຫຼັກ2 ໂຕ 5)", () => {
+  test("โพยเต็ม 10 บรรทัดในรูป → 62 รายการ รวม 655,000 กีบ (บรรทัด 2 ได้ 511/551/591 และ 211/251/291 ไม่ปนบรรทัด 1)", () => {
+    const ticket = parseTicket(
+      [
+        "10 50 90 ໂຕ 20ຫຼັກ 5 -9 ໂຕ5",
+        "11 51 91 ໂຕ 15 ຫຼັກ5 ຫຼັກ2 ໂຕ 5",
+        "30 70 ໂຕ 15 ຫລັກ 4 ໂຕ 5",
+        "33 73 ໂຕ 20 ຫລັກ 9 ໂຕ5",
+        "13 53 93 ໂຕ 20 ຫຼັກ0 ໂຕ5",
+        "22 62 ໂຕ 25  ຫລັກ 2 ໂຕ 10",
+        "21 61 ໂຕ15 ຫລັກ2 ໂຕ 5",
+        "00 20 60 ໂຕ 20 ຫລັກ9 ໂຕ5",
+        "12-52-92 ໂຕ 15ຫຼັກ9 - 5  -2 ໂຕ5",
+        "39 79 ໂຕ 20 ຫຼັກ0ໂຕ5",
+      ].join("\n"),
+    );
+    expect(ticket.issues).toEqual([]);
+    expect(ticket.needsReview).toBe(false);
+    expect(ticket.bets).toHaveLength(62);
+    expect(ticket.typedTotal).toBe(655);
+    expect(brief(ticket.bets.filter((b) => b.line === 2))).toEqual([
+      "11 TOP LAK 15000",
+      "51 TOP LAK 15000",
+      "91 TOP LAK 15000",
+      "511 TOP LAK 5000",
+      "551 TOP LAK 5000",
+      "591 TOP LAK 5000",
+      "211 TOP LAK 5000",
+      "251 TOP LAK 5000",
+      "291 TOP LAK 5000",
+    ]);
+  });
+
+  test("รูปแบบอื่น (3 หลักติดกัน · คั่นด้วย ກັບ/และ · แยกบรรทัด · รอยอดด้านล่าง)", () => {
+    expect(brief(parseTicket("11 51=10 ຫຼັກ5 ຫຼັກ2 ຫຼັກ9 ໂຕ 5").bets)).toEqual([
+      "11 TOP LAK 10000",
+      "51 TOP LAK 10000",
+      "511 TOP LAK 5000",
+      "551 TOP LAK 5000",
+      "211 TOP LAK 5000",
+      "251 TOP LAK 5000",
+      "911 TOP LAK 5000",
+      "951 TOP LAK 5000",
+    ]);
+    expect(brief(parseTicket("11 51=10 ຫລັກ 5 ກັບ ຫລັກ 2 = 5").bets)).toEqual([
+      "11 TOP LAK 10000",
+      "51 TOP LAK 10000",
+      "511 TOP LAK 5000",
+      "551 TOP LAK 5000",
+      "211 TOP LAK 5000",
+      "251 TOP LAK 5000",
+    ]);
+    expect(brief(parseTicket("11 51=10\nຫຼັກ5 ຫຼັກ2 ໂຕ 5").bets)).toEqual([
+      "11 TOP LAK 10000",
+      "51 TOP LAK 10000",
+      "511 TOP LAK 5000",
+      "551 TOP LAK 5000",
+      "211 TOP LAK 5000",
+      "251 TOP LAK 5000",
+    ]);
+    expect(brief(parseTicket("11 51\nຫຼັກ5 ຫຼັກ2\nໂຕ 5").bets)).toEqual([
+      "511 TOP LAK 5000",
+      "551 TOP LAK 5000",
+      "211 TOP LAK 5000",
+      "251 TOP LAK 5000",
+    ]);
+  });
+});
+
+describe("= คั่นเลขทุกตัว แล้วคั่นยอดด้วย ໂຕ / ຮູ / ປ່ອງ (ไม่มี = หน้ายอด)", () => {
+  test("โพยเต็มในรูป: 324=364=369=329=24=64=29=69=07=87=647=47ໂຕ10 → 12 รายการ รวม 120,000 กีบ", () => {
+    const ticket = parseTicket("324=364=369=329=24=64=29=69=07=87=647=47ໂຕ10");
+    expect(ticket.issues).toEqual([]);
+    expect(ticket.needsReview).toBe(false);
+    expect(brief(ticket.bets)).toEqual([
+      "324 TOP LAK 10000",
+      "364 TOP LAK 10000",
+      "369 TOP LAK 10000",
+      "329 TOP LAK 10000",
+      "24 TOP LAK 10000",
+      "64 TOP LAK 10000",
+      "29 TOP LAK 10000",
+      "69 TOP LAK 10000",
+      "07 TOP LAK 10000",
+      "87 TOP LAK 10000",
+      "647 TOP LAK 10000",
+      "47 TOP LAK 10000",
+    ]);
+    expect(ticket.typedTotal).toBe(120);
+  });
+
+  test("รูปแบบอื่น (2 เลข · คำกำกับฝั่ง/สกุลเงิน · ຮູ / ປ່ອງ · ยังไม่กระทบ 32=100=200 และ 123=3ໂຕບົນ5)", () => {
+    expect(brief(parseTicket("24=47ໂຕ10").bets)).toEqual(["24 TOP LAK 10000", "47 TOP LAK 10000"]);
+    expect(brief(parseTicket("24=47=647 ໂຕ10ບລ").bets)).toEqual([
+      "24 TOP LAK 10000",
+      "24 BOTTOM LAK 10000",
+      "47 TOP LAK 10000",
+      "47 BOTTOM LAK 10000",
+      "647 TOP LAK 10000",
+    ]);
+    expect(brief(parseTicket("24=47ຮູ20฿").bets)).toEqual(["24 TOP THB 20", "47 TOP THB 20"]);
+    expect(brief(parseTicket("24=47ປ່ອງ5").bets)).toEqual(["24 TOP LAK 5000", "47 TOP LAK 5000"]);
+    expect(brief(parseTicket("123=3ໂຕບົນ5").bets)).toEqual(["123 TOP LAK 5000"]);
+    expect(parseTicket("32=100=200").issues.map((i) => i.code)).toEqual(["UNREADABLE"]);
+  });
+});
+
+describe("ชื่อลูกค้าในวงเล็บท้ายยอด (10ພັນ(ເອື້ອຍຕຸ້ຍ))", () => {
+  test("โพยเต็มในรูป: 511.551.591.91.51.11.10.50.90ໂຕ10ພັນ(ເອື້ອຍຕຸ້ຍ) → 9 รายการ รวม 90,000 กีบ", () => {
+    const ticket = parseTicket("511.551.591.91.51.11.10.50.90ໂຕ10ພັນ(ເອື້ອຍຕຸ້ຍ)");
+    expect(ticket.issues).toEqual([]);
+    expect(ticket.needsReview).toBe(false);
+    expect(brief(ticket.bets)).toEqual([
+      "511 TOP LAK 10000",
+      "551 TOP LAK 10000",
+      "591 TOP LAK 10000",
+      "91 TOP LAK 10000",
+      "51 TOP LAK 10000",
+      "11 TOP LAK 10000",
+      "10 TOP LAK 10000",
+      "50 TOP LAK 10000",
+      "90 TOP LAK 10000",
+    ]);
+    expect(ticket.typedTotal).toBe(90);
+  });
+
+  test("รูปแบบอื่น (ไม่มี ພັນ · มีฝั่ง/สกุลเงิน · เว้นวรรคในวงเล็บ · คำกำกับในวงเล็บ (ບລ) · คำกำกับพิมพ์ผิดในวงเล็บยังรอตรวจ)", () => {
+    expect(brief(parseTicket("91.51=10(ເອື້ອຍຕຸ້ຍ)").bets)).toEqual(["91 TOP LAK 10000", "51 TOP LAK 10000"]);
+    expect(brief(parseTicket("91=10ບລ(ເອື້ອຍ ຕຸ້ຍ)").bets)).toEqual(["91 TOP LAK 10000", "91 BOTTOM LAK 10000"]);
+    expect(brief(parseTicket("91=20฿(แม่นก)").bets)).toEqual(["91 TOP THB 20"]);
+    expect(brief(parseTicket("91=10(ບລ)").bets)).toEqual(["91 TOP LAK 10000", "91 BOTTOM LAK 10000"]);
+    expect(parseTicket("91=10ພັນ(ບນ)").issues.map((i) => i.code)).toEqual(["UNREADABLE"]);
+    expect(parseTicket("91=10(20)").issues.map((i) => i.code)).toEqual(["UNREADABLE"]);
+  });
+});
+
+describe("+ ตัวเดียวคั่นเลขกับยอด (02+10 / 42+10 / 82+10)", () => {
+  test("โพยเต็มในรูป: 02+10 / 42+10 / 82+10 → 3 รายการ รวม 30,000 กีบ", () => {
+    const ticket = parseTicket("02+10\n42+10\n82+10");
+    expect(ticket.issues).toEqual([]);
+    expect(ticket.needsReview).toBe(false);
+    expect(brief(ticket.bets)).toEqual([
+      "02 TOP LAK 10000",
+      "42 TOP LAK 10000",
+      "82 TOP LAK 10000",
+    ]);
+    expect(ticket.typedTotal).toBe(30);
+  });
+
+  test("รูปแบบอื่น (มีฝั่ง/สกุลเงิน · หลายเลขก่อน + · ใต้ ໂຕ ยังเป็นเลข 2 ตัว · หลาย + และ =30+30 ยังทำงานเหมือนเดิม)", () => {
+    expect(brief(parseTicket("02+10ບລ\n42+20฿").bets)).toEqual([
+      "02 TOP LAK 10000",
+      "02 BOTTOM LAK 10000",
+      "42 TOP THB 20",
+    ]);
+    expect(brief(parseTicket("02.42.82+10").bets)).toEqual([
+      "02 TOP LAK 10000",
+      "42 TOP LAK 10000",
+      "82 TOP LAK 10000",
+    ]);
+    expect(brief(parseTicket("02+42\nໂຕ10").bets)).toEqual(["02 TOP LAK 10000", "42 TOP LAK 10000"]);
+    expect(brief(parseTicket("02+42+82=10").bets)).toEqual([
+      "02 TOP LAK 10000",
+      "42 TOP LAK 10000",
+      "82 TOP LAK 10000",
+    ]);
+    expect(brief(parseTicket("370=30+30").bets)).toEqual(["370 TOP LAK 30000", "370 TOP LAK 30000"]);
+    expect(parseTicket("02+42+82").issues.map((i) => i.code)).toEqual(["NO_AMOUNT"]);
+  });
+});
+
+describe("ຫລັກ ต่อท้ายในบรรทัดเดียวกันที่ไม่ระบุยอดของตัวเอง (08 48 88 ໂຕ 20 ຫລັກ9)", () => {
+  test("โพยเต็มในรูป: 08 48 88 ໂຕ 20 ຫລັກ9 / 40 80 ໂຕ 15 ຫລັກ 4 ໂຕ5 → 10 รายการ รวม 160,000 กีบ", () => {
+    const ticket = parseTicket("08 48 88 ໂຕ 20 ຫລັກ9\n40 80 ໂຕ 15 ຫລັກ 4 ໂຕ5");
+    expect(ticket.issues).toEqual([]);
+    expect(ticket.needsReview).toBe(false);
+    expect(brief(ticket.bets)).toEqual([
+      "08 TOP LAK 20000",
+      "48 TOP LAK 20000",
+      "88 TOP LAK 20000",
+      "908 TOP LAK 20000",
+      "948 TOP LAK 20000",
+      "988 TOP LAK 20000",
+      "40 TOP LAK 15000",
+      "80 TOP LAK 15000",
+      "440 TOP LAK 5000",
+      "480 TOP LAK 5000",
+    ]);
+    expect(ticket.typedTotal).toBe(160);
+  });
+
+  test("รูปแบบอื่น (หลายหลัก · ฿ · ບລ · ล่างยังรอตรวจ · คนละบรรทัดไม่ยืมยอด)", () => {
+    expect(brief(parseTicket("08 48=20฿ ຫລັກ 9-5").bets)).toEqual([
+      "08 TOP THB 20",
+      "48 TOP THB 20",
+      "908 TOP THB 20",
+      "948 TOP THB 20",
+      "508 TOP THB 20",
+      "548 TOP THB 20",
+    ]);
+    expect(brief(parseTicket("08 48=20ບລ ຫລັກ9").bets)).toEqual([
+      "08 TOP LAK 20000",
+      "08 BOTTOM LAK 20000",
+      "48 TOP LAK 20000",
+      "48 BOTTOM LAK 20000",
+      "908 TOP LAK 20000",
+      "948 TOP LAK 20000",
+    ]);
+    expect(parseTicket("08 48=20ລ່າງ ຫລັກ9").issues.map((i) => i.code)).toEqual(["THREE_DIGIT_BOTTOM"]);
+    expect(parseTicket("08 48=20\nຫລັກ9").issues.map((i) => i.code)).toEqual(["UNREADABLE"]);
+  });
+});
+
+describe("วันที่ออกหวยแบบวัน.เดือน+ชื่อหวย (18.12.ລາວ) และยอดรวม ລ100 + ชื่อลูกค้า (ລ100 🅱️ ຊັນ)", () => {
+  test("โพยเต็มในรูป: 18.12.ລາວ / 100-20 / 84-40 / 00-40 / ລ100 🅱️ ຊັນ → 3 รายการ รวม 100,000 กีบตรงกัน", () => {
+    const ticket = parseTicket("18.12.ລາວ\n100-20\n84-40\n00-40\nລ100 🅱️ ຊັນ");
+    expect(ticket.issues).toEqual([]);
+    expect(ticket.needsReview).toBe(false);
+    expect(ticket.notes).toEqual(["18.12.ລາວ"]);
+    expect(brief(ticket.bets)).toEqual([
+      "100 TOP LAK 20000",
+      "84 TOP LAK 40000",
+      "00 TOP LAK 40000",
+    ]);
+    expect(ticket.declaredTotal).toBe(100);
+    expect(ticket.typedTotal).toBe(100);
+  });
+
+  test("รูปแบบอื่นของวันที่หวยออกและยอดรวม ລ + ชื่อลูกค้า (วันที่ไม่จริงยังรอตรวจ)", () => {
+    for (const header of ["18/12 ລາວ", "18-12 ລາວ", "ລາວ 18.12", "16.12.ໄທ", "หวยลาว 18/12"]) {
+      const ticket = parseTicket(`${header}\n84-40`);
+      expect([header, ticket.issues]).toEqual([header, []]);
+      expect(ticket.notes).toEqual([header]);
+    }
+    expect(parseTicket("50.12.ລາວ\n84-40").issues.map((i) => i.code)).toEqual(["UNREADABLE"]);
+    expect(parseTicket("18.13.ລາວ\n84-40").issues.map((i) => i.code)).toEqual(["UNREADABLE"]);
+    expect(parseTicket("84-40\nລ40 ຊັນ").issues).toEqual([]);
+    expect(parseTicket("84-40\nລ50 ຊັນ").issues.map((i) => i.code)).toEqual(["TOTAL_MISMATCH"]);
+    expect(parseTicket("84-40\nລ40ບນ").issues.map((i) => i.code)).toEqual(["UNREADABLE"]);
+  });
+});
