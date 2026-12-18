@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Banknote, Coins, HandCoins, ReceiptText, TriangleAlert } from "lucide-react";
+import { Banknote, Coins, HandCoins, ReceiptText, TriangleAlert, Trophy } from "lucide-react";
 
 import { prisma } from "@/lib/prisma";
 import { closeExpiredDraws } from "@/lottery/draw-close";
@@ -35,8 +35,10 @@ import { CustomersSection } from "./_components/customers-section";
 import { LimitsSection } from "./_components/limits-section";
 import { ReportExport } from "./_components/report-export";
 import { ReportFilters } from "./_components/report-filters";
+import { ReportNumberSearch } from "./_components/report-number-search";
 import { ThreeDigitSection } from "./_components/three-digit-section";
 import { WinnersSection } from "./_components/winners-section";
+import { combineTicketWhere, matchesReportNumber, parseReportNumber, reportNumberTicketWhere } from "./filters";
 import { getReportGroups, pickReportGroup, reportGroupWhere } from "./groups";
 import { REPORT_VIEWS, isReportView, reportGroupName, toTopOption, viewKey, type ReportView } from "./types";
 
@@ -100,11 +102,13 @@ export default async function ReportsPage({ searchParams }: PageProps) {
   const viewParam = first(raw.view);
   const view: ReportView = isReportView(viewParam) ? viewParam : "two";
   const top = toTopOption(first(raw.top));
+  const numberQuery = parseReportNumber(first(raw.number));
 
   // กลุ่มที่ไม่มีโพยในงวดนี้ (เช่น เพิ่งเปลี่ยนงวด) = ทุกกลุ่ม
   const groups = await getReportGroups(draw.id);
   const group = pickReportGroup(groups, first(raw.group));
   const ticket = reportGroupWhere(group);
+  const ticketWithNumber = combineTicketWhere(ticket, reportNumberTicketWhere(numberQuery));
 
   const [stakes, drawStakes, limits, counts] = await Promise.all([
     getDrawStakes(draw.id, ticket),
@@ -119,7 +123,14 @@ export default async function ReportsPage({ searchParams }: PageProps) {
   // ยอดของกลุ่มเดียวเทียบกับเพดานของทั้งงวดไม่ได้ — ดูกลุ่มอยู่ไม่ระบายสีเกินอั้นในตารางเลข
   const highlightLimits = group ? [] : limits;
   const twoDigit = pivotTwoDigit(stakes);
+  const filteredTwoDigit = numberQuery ? twoDigit.filter((row) => matchesReportNumber(row.number, numberQuery)) : twoDigit;
+  const threeTop = pivotThreeDigit(stakes);
+  const filteredThreeTop = numberQuery ? threeTop.filter((row) => matchesReportNumber(row.number, numberQuery)) : threeTop;
   const threeBottom = pivotThreeDigit(stakes, "BOTTOM");
+  const filteredThreeBottom = numberQuery
+    ? threeBottom.filter((row) => matchesReportNumber(row.number, numberQuery))
+    : threeBottom;
+  const filteredLimits = numberQuery ? overLimits.filter((row) => matchesReportNumber(row.number, numberQuery)) : overLimits;
 
   const stats: Stat[] = [
     { label: t("lottery.stakeLak"), value: formatNumber(stake.lak, intl), icon: Banknote, hint: t("lottery.hintStake") },
@@ -183,6 +194,12 @@ export default async function ReportsPage({ searchParams }: PageProps) {
             {t("reports.group")}: {reportGroupName(group, t)}
           </Badge>
         ) : null}
+        <Button asChild size="sm" variant={view === "winners" && !numberQuery ? "default" : "outline"} className="sm:ml-auto">
+          <Link href={toRoute(`/reports?${buildQueryString(raw, { view: "winners", number: null })}`)}>
+            <Trophy />
+            {t("reports.viewAllWinners")}
+          </Link>
+        </Button>
       </div>
 
       <StatCards stats={stats} />
@@ -205,60 +222,83 @@ export default async function ReportsPage({ searchParams }: PageProps) {
             </Button>
           ))}
         </nav>
-        <ReportExport
-          dealerId={current.id}
-          drawId={draw.id}
-          drawDate={dateToIso(draw.drawDate)}
-          group={group}
-          view={view}
-          top={top}
-        />
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <ReportNumberSearch value={numberQuery} />
+          <ReportExport
+            dealerId={current.id}
+            drawId={draw.id}
+            drawDate={dateToIso(draw.drawDate)}
+            group={group}
+            view={view}
+            top={top}
+          />
+        </div>
       </div>
 
       {view === "two" ? (
-        twoDigit.length > 0 ? (
+        twoDigit.length === 0 ? (
+          <EmptyState title={t("reports.emptyBets")} description={t("reports.emptyBetsDesc")} />
+        ) : filteredTwoDigit.length > 0 ? (
           <TwoDigitTable
-            rows={top ? twoDigit.slice(0, top) : twoDigit}
-            totals={sumTwoDigit(twoDigit)}
+            rows={numberQuery || !top ? filteredTwoDigit : filteredTwoDigit.slice(0, top)}
+            totals={sumTwoDigit(filteredTwoDigit)}
             limits={highlightLimits}
             winning={keys ? { top: keys[1]!.number, bottom: keys[2]!.number } : null}
           />
         ) : (
-          <EmptyState title={t("reports.emptyBets")} description={t("reports.emptyBetsDesc")} />
+          <EmptyState title={t("reports.emptySearch")} description={t("reports.emptySearchDesc", { number: numberQuery })} />
         )
       ) : null}
       {view === "three" ? (
-        <ThreeDigitSection
-          rows={pivotThreeDigit(stakes)}
-          top={top}
-          limits={highlightLimits}
-          winning={keys ? keys[0]!.number : null}
-        />
+        threeTop.length === 0 && threeBottom.length === 0 ? (
+          <EmptyState title={t("reports.emptyBets")} description={t("reports.emptyBetsDesc")} />
+        ) : filteredThreeTop.length === 0 && filteredThreeBottom.length === 0 ? (
+          <EmptyState title={t("reports.emptySearch")} description={t("reports.emptySearchDesc", { number: numberQuery })} />
+        ) : (
+          <>
+            {filteredThreeTop.length > 0 ? (
+              <ThreeDigitSection
+                rows={filteredThreeTop}
+                top={numberQuery ? 0 : top}
+                limits={highlightLimits}
+                winning={keys ? keys[0]!.number : null}
+              />
+            ) : null}
+            {/* 3 ตัวล่าง — มีเฉพาะงวดที่มีโพยจากกลุ่มที่เปิด 3 ตัวล่าง */}
+            {filteredThreeBottom.length > 0 ? (
+              <div className="space-y-2">
+                <h2 className="text-base font-semibold">
+                  {t("lottery.digits3")} {t("lottery.positionBOTTOM")}
+                </h2>
+                <ThreeDigitSection
+                  rows={filteredThreeBottom}
+                  top={numberQuery ? 0 : top}
+                  limits={highlightLimits}
+                  winning={bottom3Of(keys)}
+                  position="BOTTOM"
+                />
+              </div>
+            ) : null}
+          </>
+        )
       ) : null}
-      {/* 3 ตัวล่าง — มีเฉพาะงวดที่มีโพยจากกลุ่มที่เปิด 3 ตัวล่าง */}
-      {view === "three" && threeBottom.length > 0 ? (
-        <div className="space-y-2">
-          <h2 className="text-base font-semibold">
-            {t("lottery.digits3")} {t("lottery.positionBOTTOM")}
-          </h2>
-          <ThreeDigitSection
-            rows={threeBottom}
-            top={top}
-            limits={highlightLimits}
-            winning={bottom3Of(keys)}
-            position="BOTTOM"
-          />
-        </div>
+      {view === "customers" ? (
+        <CustomersSection drawId={draw.id} keys={keys} ticket={ticketWithNumber} numberQuery={numberQuery} />
       ) : null}
-      {view === "customers" ? <CustomersSection drawId={draw.id} keys={keys} ticket={ticket} /> : null}
-      {view === "bills" ? <BillsSection drawId={draw.id} ticket={ticket} /> : null}
+      {view === "bills" ? <BillsSection drawId={draw.id} ticket={ticketWithNumber} numberQuery={numberQuery} /> : null}
       {view === "limits" ? (
         <>
           {group ? <p className="text-muted-foreground text-sm">{t("reports.limitsWholeDraw")}</p> : null}
-          <LimitsSection rows={overLimits} />
+          {overLimits.length > 0 && filteredLimits.length === 0 ? (
+            <EmptyState title={t("reports.emptySearch")} description={t("reports.emptySearchDesc", { number: numberQuery })} />
+          ) : (
+            <LimitsSection rows={filteredLimits} />
+          )}
         </>
       ) : null}
-      {view === "winners" ? <WinnersSection drawId={draw.id} keys={keys} ticket={ticket} /> : null}
+      {view === "winners" ? (
+        <WinnersSection drawId={draw.id} keys={keys} ticket={ticket} numberQuery={numberQuery} />
+      ) : null}
     </>
   );
 }

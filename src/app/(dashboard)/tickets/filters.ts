@@ -39,6 +39,15 @@ export function parseAmountQuery(value: string | undefined): number | null {
   return amount > 0 && amount <= AMOUNT_MAX ? amount : null;
 }
 
+/**
+ * เลขที่แทงที่พิมพ์มา → ข้อความตัวเลข 2–3 หลัก (คงศูนย์นำหน้า เช่น "05", "243")
+ * ว่าง / ไม่ใช่ตัวเลข 2–3 หลัก = null (ไม่กรอง)
+ */
+export function parseNumberQuery(value: string | undefined): string | null {
+  const text = (value ?? "").trim().slice(0, 10);
+  return /^\d{2,3}$/.test(text) ? text : null;
+}
+
 /** งวดเริ่มต้นเมื่อไม่ได้เลือกงวด (draws เรียงใหม่ → เก่า): งวดที่เปิดรับล่าสุด · ไม่มีงวดเปิด = งวดล่าสุด */
 export function defaultTicketDrawId(draws: Pick<DrawOption, "id" | "status">[]): string | null {
   return draws.find((draw) => draw.status === "OPEN")?.id ?? draws[0]?.id ?? null;
@@ -58,6 +67,7 @@ export function readTicketFilters(raw: SearchParamsInput, draws: Pick<DrawOption
     status: isTicketStatus(statusParam) ? statusParam : null,
     oddLak: first(raw.odd) === "1",
     amount: parseAmountQuery(first(raw.amount)),
+    number: parseNumberQuery(first(raw.number)),
     image: first(raw.image) === "1",
     edited: first(raw.edited) === "1",
   };
@@ -101,14 +111,17 @@ export function ticketWhere(
   if (filters.status) conditions.push({ status: filters.status });
   if (filters.oddLak) conditions.push({ id: { in: oddLakIds } });
   if (filters.amount) conditions.push({ bets: { some: { amount: filters.amount } } });
+  if (filters.number) conditions.push({ bets: { some: { number: filters.number, digits: filters.number.length } } });
   if (filters.image) conditions.push(withImageWhere);
   if (filters.edited) conditions.push(editedWhere);
   if (filters.groups) conditions.push(groupWhere(filters.groups));
   if (q) {
     const bill = billQueryPrefix(q);
+    const number = parseNumberQuery(q);
     conditions.push({
       OR: [
         ...(bill ? [{ billNo: { startsWith: bill } }] : []),
+        ...(number ? [{ bets: { some: { number, digits: number.length } } }] : []),
         { rawText: { contains: q, mode: "insensitive" as const } },
         { note: { contains: q, mode: "insensitive" as const } },
         { senderName: { contains: q, mode: "insensitive" as const } },

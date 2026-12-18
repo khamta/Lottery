@@ -1269,9 +1269,9 @@ function readTicket(input: string, options: ParseOptions, wide: boolean): Parsed
   });
   // เลขที่อ่านไม่ชัด (5?) ในชุดเต็มนามสัตว์ → เติมเลขที่ทำให้นามครบ: "11 5? 91" = 11 51 91
   fillAnimalGuesses(segments.map((segment) => segment.original)).forEach((text, i) => (segments[i]!.original = text));
-  // บรรทัดเลขล้วนติดกันที่ตามด้วยบรรทัดยอดเปล่า ๆ ("28 68 / 228 268 / ໂຕ5ພັນ") หรือบรรทัด ຫລັກ ("32 72 11 / ຫຼັກ 1ໂຕ5")
-  // = เลขที่รอยอด/เลขฐานของบรรทัดด้านล่าง — ไม่ใช้เงื่อนไขอ่านโพยและ "96/50" กับบรรทัดเหล่านี้
-  // ไม่งั้น "{N} {A}" อ่าน "28 68" เป็นเลข 28 ยอด 68
+  // บรรทัดเลขล้วนติดกันที่ตามด้วยบรรทัดยอดเปล่า ๆ ("28 68 / 228 268 / ໂຕ5ພັນ" · "224-264 / 24-64 / ຮູ30") หรือบรรทัด ຫລັກ ("32 72 11 / ຫຼັກ 1ໂຕ5")
+  // = เลขที่รอยอด/เลขฐานของบรรทัดด้านล่าง — ไม่ใช้เงื่อนไขอ่านโพยและไม่อ่าน "96/50" · "24-64" · "24_64" เป็น เลข=ยอด
+  // ไม่งั้น "{N} {A}" อ่าน "28 68" เป็นเลข 28 ยอด 68 และ "224-264" ถูกอ่านเป็นเลข 224 ยอด 264
   const awaitsBelow = new Set<number>();
   const numberTokens = (text: string) => {
     const tokens = semicolonNumbers(text).split(NUMBER_SEPARATOR).filter(Boolean);
@@ -1311,11 +1311,20 @@ function readTicket(input: string, options: ParseOptions, wide: boolean): Parsed
     if (numberTokens(neighbour(-1))) segment.original = `=${amount}${marks}`;
     else if (!named && numberTokens(neighbour(1))) segment.original = `${marks} ตัว ${amount}`;
   });
-  for (let i = segments.length - 1, next = false; i >= 0; i--) {
-    const text = segments[i]!.original;
-    const numbersOnly = numberTokens(text) !== null;
-    if (numbersOnly && next) awaitsBelow.add(i);
-    else next = !numbersOnly && (isAmountOnlyLine(text) || HUNDREDS_LINE.test(text));
+  const isAwaitingNumbers = (text: string) => {
+    const tokens = numberTokens(text);
+    if (!tokens || totalOf(text) || THOUSAND_FORMAT_TAIL.test(text)) return false;
+    // บรรทัดที่คั่นเลขด้วยตัวอื่นแล้วปิดท้ายด้วย -ยอด หรือ /ยอด ("08.48.88-20" · "19 59 99/50") มียอดของตัวเอง
+    if (DASH_LINE.test(text) && tokens.length > 2) return false;
+    if (SLASH_AMOUNT_LINE.test(text) && tokens.length > 2) return false;
+    return true;
+  };
+  // belowLine > line: ຫລັກ ที่ต่อท้ายในบรรทัดเดียวกัน ("84-20ລັກ6…") — ส่วนหน้า "84-20" เป็น เลข-ยอด ไม่ใช่เลขล้วนรอยอดด้านล่าง
+  for (let i = segments.length - 1, belowLine = 0; i >= 0; i--) {
+    const { original: text, line } = segments[i]!;
+    const numbersOnly = isAwaitingNumbers(text);
+    if (numbersOnly && belowLine > line) awaitsBelow.add(i);
+    else belowLine = !numbersOnly && (isAmountOnlyLine(text) || HUNDREDS_LINE.test(text)) ? line : 0;
   }
   // บรรทัดเลขล้วนติดเหนือบรรทัด "เลข=ยอด" / "เลข ໂຕ ยอด" = เลขที่ใช้ยอดเดียวกัน
   // อ่านแบบกว้าง (ดู parseTicket): ทุกบรรทัดเลขล้วน
@@ -1757,7 +1766,8 @@ function readTicket(input: string, options: ParseOptions, wide: boolean): Parsed
       return;
     }
     if (hundreds && !("issue" in hundreds) && prev) dropIssues(prev.issues);
-    let result: LineResult = hundreds ?? parseLine(text, fallback, dashNumbers);
+    let result: LineResult =
+      hundreds ?? (awaitsBelow.has(index) ? { issue: "NO_AMOUNT" } : parseLine(text, fallback, dashNumbers));
     // ใต้หัวฝั่ง (ລ່າງ เว้นบรรทัด) และบรรทัดนี้ไม่ได้ระบุฝั่ง → ใช้ฝั่งของหัว
     if (sideHeading && !hundreds && !("issue" in result) && result.amount && result.amount.position === undefined) {
       const amount: Amount = { ...result.amount, position: sideHeading };

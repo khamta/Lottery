@@ -23,17 +23,23 @@ export async function CustomersSection({
   drawId,
   keys,
   ticket,
+  numberQuery = "",
 }: {
   drawId: string;
   keys: WinningKey[] | null;
   /** เฉพาะโพยของกลุ่มที่เลือก — ไม่มี = ทั้งงวด */
   ticket?: Prisma.TicketWhereInput;
+  numberQuery?: string;
 }) {
   const { t, intl } = await getTranslations();
   const rows = await getCustomerSummary(drawId, keys, ticket);
 
   if (rows.length === 0) {
-    return <EmptyState title={t("reports.emptyBets")} description={t("reports.emptyBetsDesc")} />;
+    return numberQuery ? (
+      <EmptyState title={t("reports.emptySearch")} description={t("reports.emptySearchDesc", { number: numberQuery })} />
+    ) : (
+      <EmptyState title={t("reports.emptyBets")} description={t("reports.emptyBetsDesc")} />
+    );
   }
 
   const money = (value: number, className?: string) => (

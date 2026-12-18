@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { CircleAlert, Coins, FilterX, History, ImageIcon } from "lucide-react";
+import { CircleAlert, Coins, FilterX, Hash, History, ImageIcon } from "lucide-react";
 
 import {
   Select,
@@ -65,9 +65,34 @@ export function TicketFilters({
     if (value !== urlAmount) apply({ amount: value || null });
   }
 
+  // ช่องเลขที่แทง: ตัวเลข 2–3 หลัก (คงศูนย์นำหน้า เช่น 05, 243) ค้นเมื่อกด Enter / ออกจากช่อง
+  const urlNumber = filters.number ?? "";
+  const [number, setNumber] = React.useState(urlNumber);
+  React.useEffect(() => setNumber(urlNumber), [urlNumber]);
+
+  function applyNumber() {
+    const value = number.trim();
+    if (!value) {
+      if (urlNumber) apply({ number: null });
+      return;
+    }
+    if (/^\d{2,3}$/.test(value)) {
+      if (value !== urlNumber) apply({ number: value });
+    } else {
+      setNumber(urlNumber);
+    }
+  }
+
   // ตัวกรองที่ผู้ใช้ตั้งเอง (ไม่นับกลุ่ม — กลุ่มถูกเลือกให้เสมอ)
   const hasFilters =
-    searchParams.has("draw") || !!searchParams.get("q") || !!filters.status || filters.oddLak || !!filters.amount || !!filters.image || !!filters.edited;
+    searchParams.has("draw") ||
+    !!searchParams.get("q") ||
+    !!filters.status ||
+    filters.oddLak ||
+    !!filters.amount ||
+    !!filters.number ||
+    !!filters.image ||
+    !!filters.edited;
 
   return (
     // มือถือ: ตาราง 2 คอลัมน์ (งวด | สถานะ · ยอด | มีรูป · แก้ไขล่าสุด | ยอดกีบแปลก · ล้าง) — ไม่ต้องเลื่อนผ่านปุ่มเต็มจอทีละแถว
@@ -108,6 +133,25 @@ export function TicketFilters({
           ))}
         </SelectContent>
       </Select>
+
+      <div className="relative min-w-0 sm:w-32 sm:flex-none">
+        <Hash className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          inputMode="numeric"
+          maxLength={3}
+          value={number}
+          onChange={(event) => setNumber(event.target.value.replace(/\D/g, "").slice(0, 3))}
+          onBlur={applyNumber}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") applyNumber();
+          }}
+          placeholder={t("tickets.filterNumber")}
+          aria-label={t("tickets.filterNumber")}
+          title={t("tickets.filterNumberHint")}
+          disabled={disabled || isPending}
+          className="pl-8 tabular-nums"
+        />
+      </div>
 
       <div className="relative min-w-0 sm:w-36 sm:flex-none">
         <Coins className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -175,7 +219,9 @@ export function TicketFilters({
           variant="ghost"
           className="min-w-0 sm:ml-auto sm:w-auto"
           disabled={disabled || isPending}
-          onClick={() => apply({ draw: null, group: null, status: null, odd: null, amount: null, image: null, edited: null, q: null })}
+          onClick={() =>
+            apply({ draw: null, group: null, status: null, odd: null, amount: null, number: null, image: null, edited: null, q: null })
+          }
         >
           <FilterX />
           <span className="truncate">{t("tickets.clearFilters")}</span>

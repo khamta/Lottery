@@ -27,7 +27,15 @@ import { billGroupName } from "../types";
  * เลขบิลกดไปเปิดโพยนั้นที่หน้าโพย · ข้อมูลชุดเดียวกับไฟล์ส่งออก (getDrawBills)
  * หัวกลุ่มมีปุ่มส่งออก Excel / PDF เฉพาะบิลของกลุ่มนั้น (คีย์เอง / ไม่รู้กลุ่ม ส่งออกรวมกันเป็นกลุ่ม NO_GROUP)
  */
-export async function BillsSection({ drawId, ticket }: { drawId: string; ticket?: Prisma.TicketWhereInput }) {
+export async function BillsSection({
+  drawId,
+  ticket,
+  numberQuery = "",
+}: {
+  drawId: string;
+  ticket?: Prisma.TicketWhereInput;
+  numberQuery?: string;
+}) {
   const { t, intl } = await getTranslations();
   const groups = await getDrawBills(drawId, ticket);
   const exportHref = (group: (typeof groups)[number], format: "xlsx" | "pdf") =>
@@ -36,7 +44,11 @@ export async function BillsSection({ drawId, ticket }: { drawId: string; ticket?
     );
 
   if (groups.length === 0) {
-    return <EmptyState title={t("reports.emptyBets")} description={t("reports.emptyBetsDesc")} />;
+    return numberQuery ? (
+      <EmptyState title={t("reports.emptySearch")} description={t("reports.emptySearchDesc", { number: numberQuery })} />
+    ) : (
+      <EmptyState title={t("reports.emptyBets")} description={t("reports.emptyBetsDesc")} />
+    );
   }
 
   const count = groups.reduce((sum, group) => sum + group.bills.length, 0);

@@ -44,9 +44,16 @@ export async function getLimitRules(dealerId: string): Promise<LimitRule[]> {
 /** จำนวนรายการถูกรางวัลที่ดึงมาแสดงรายตัว — ยอดจ่ายรวมของงวดคิดจาก getDrawStakes จึงตรงเสมอแม้เกินจำนวนนี้ */
 export const WINNING_BETS_MAX = 1000;
 
-export type WinningBet = StakeGroup & { id: string; customerId: string | null; customerName: string | null };
+export type WinningBet = StakeGroup & {
+  id: string;
+  ticketId: string;
+  billNo: string;
+  groupName: string | null;
+  customerId: string | null;
+  customerName: string | null;
+};
 
-/** รายการแทงที่ถูกรางวัล พร้อมเจ้าของโพย เรียงตามยอดแทงมากไปน้อย */
+/** รายการแทงที่ถูกรางวัล พร้อมเลขบิลและเจ้าของโพย เรียงตามยอดแทงมากไปน้อย */
 export async function getWinningBets(
   drawId: string,
   keys: WinningKey[],
@@ -63,13 +70,25 @@ export async function getWinningBets(
       position: true,
       currency: true,
       amount: true,
-      ticket: { select: { customerId: true, senderName: true, customer: { select: { name: true } } } },
+      ticket: {
+        select: {
+          id: true,
+          billNo: true,
+          customerId: true,
+          senderName: true,
+          customer: { select: { name: true } },
+          group: { select: { name: true } },
+        },
+      },
     },
   });
 
   return bets.map(({ ticket, amount, ...bet }) => ({
     ...bet,
     amount: Number(amount),
+    ticketId: ticket.id,
+    billNo: ticket.billNo,
+    groupName: ticket.group?.name ?? null,
     customerId: ticket.customerId,
     customerName: ticket.customer?.name ?? ticket.senderName,
   }));

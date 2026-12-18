@@ -2768,3 +2768,62 @@ describe("แยกยอดเลข 2 ตัวกับเลข 3 ตัว�
     expect(parseTicket("28.228 2ໂຕລະ10 3ໂຕລະ5ລ່າງ").issues.map((i) => i.code)).toEqual(["THREE_DIGIT_BOTTOM"]);
   });
 });
+
+describe("บรรทัดเลข 2 ตัวคั่นด้วยขีดหรือขีดล่างเหนือบรรทัดยอดเปล่า (224-264 / 24-64 / ຮູ30)", () => {
+  test("โพยเต็มในรูป: 224-264 / 24-64 / ຮູ30 → 4 เลข บน เลขละ 30,000 กีบ (264 กับ 64 เป็นเลข ไม่ใช่ยอด)", () => {
+    const ticket = parseTicket("224-264\n24-64\nຮູ30");
+    expect(ticket.issues).toEqual([]);
+    expect(ticket.needsReview).toBe(false);
+    expect(brief(ticket.bets)).toEqual([
+      "224 TOP LAK 30000",
+      "264 TOP LAK 30000",
+      "24 TOP LAK 30000",
+      "64 TOP LAK 30000",
+    ]);
+    expect(ticket.bets.map((b) => b.line)).toEqual([1, 1, 2, 2]);
+    expect(ticket.typedTotal).toBe(120);
+  });
+
+  test("รูปแบบยอดเปล่าแบบอื่น · ຫລັກ · ขีดล่าง · ไม่กลืนบรรทัดที่มียอดเองอยู่แล้ว", () => {
+    for (const tail of ["ໂຕ30", "ປ່ອງ30", "=30", "ຮູ 30"]) {
+      const ticket = parseTicket(`224-264\n24-64\n${tail}`);
+      expect([tail, ticket.issues]).toEqual([tail, []]);
+      expect(brief(ticket.bets)).toEqual(
+        ["224", "264", "24", "64"].map((n) => `${n} TOP LAK 30000`),
+      );
+    }
+
+    expect(brief(parseTicket("224-264\n24-64\nຮູ30ບລ").bets)).toEqual([
+      "224 TOP LAK 30000",
+      "264 TOP LAK 30000",
+      "24 TOP LAK 30000",
+      "24 BOTTOM LAK 30000",
+      "64 TOP LAK 30000",
+      "64 BOTTOM LAK 30000",
+    ]);
+
+    expect(brief(parseTicket("224_264\n24_64\nຮູ30").bets)).toEqual(
+      ["224", "264", "24", "64"].map((n) => `${n} TOP LAK 30000`),
+    );
+
+    expect(brief(parseTicket("24-64\nລັກ2=30").bets)).toEqual(["224 TOP LAK 30000", "264 TOP LAK 30000"]);
+    expect(brief(parseTicket("24-64\nລັກ2\nຮູ30").bets)).toEqual(["224 TOP LAK 30000", "264 TOP LAK 30000"]);
+
+    // บรรทัดที่คั่นเลขด้วยตัวอื่นแล้วปิดท้ายด้วย -ยอด / /ยอด ยังคงเป็นยอดของบรรทัดนั้นเอง
+    expect(brief(parseTicket("08.48.88-20\n24\nຮູ30").bets)).toEqual([
+      "08 TOP LAK 20000",
+      "48 TOP LAK 20000",
+      "88 TOP LAK 20000",
+      "24 TOP LAK 30000",
+    ]);
+    expect(brief(parseTicket("19 59 99/50\n24\nຮູ30").bets)).toEqual([
+      "19 TOP LAK 50000",
+      "59 TOP LAK 50000",
+      "99 TOP LAK 50000",
+      "24 TOP LAK 30000",
+    ]);
+
+    // ไม่มีบรรทัดยอดด้านล่าง (หรือเว้นบรรทัดคั่น) → ยังเป็น เลข-ยอด ตามเดิม
+    expect(brief(parseTicket("35-50\n\n24\nຮູ30").bets)).toEqual(["35 TOP LAK 50000", "24 TOP LAK 30000"]);
+  });
+});

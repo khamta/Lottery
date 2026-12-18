@@ -68,6 +68,7 @@ export const REMEMBERED_TICKET_PARAMS = [
   "status",
   "odd",
   "amount",
+  "number",
   "image",
   "edited",
   "q",
@@ -105,6 +106,8 @@ export type TicketFilterValues = {
   status: TicketStatusValue | null;
   oddLak: boolean;
   amount?: number | null;
+  /** เลขที่แทง 2–3 หลัก (คงศูนย์นำหน้า เช่น "05", "243") · null/ไม่มี = ไม่กรอง */
+  number?: string | null;
   image?: boolean;
   /** ?edited=1 = เฉพาะโพยที่คนแก้แล้ว เรียงตามเวลาที่แก้ล่าสุดก่อน */
   edited?: boolean;

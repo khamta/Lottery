@@ -351,7 +351,7 @@ export function TicketsView({
     });
   }
 
-  const filtered = !!filters.status || filters.oddLak || !!filters.amount || !!filters.image;
+  const filtered = !!filters.status || filters.oddLak || !!filters.amount || !!filters.number || !!filters.image || !!filters.edited;
 
   return (
     <>
