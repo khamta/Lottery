@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { dateToIso, isoToDate, isoToDisplay, todayIso } from "@/lottery/date";
 import { parseTicket } from "@/lottery/parser";
-import { isTicketMessage, summarizeTicket } from "@/lottery/ticket";
+import { hasBlockingIssues, isTicketMessage, summarizeTicket } from "@/lottery/ticket";
 
 describe("summarizeTicket", () => {
   test("อ่านได้ครบ → CONFIRMED นับยอดแยกกีบ/บาท", () => {
@@ -13,8 +13,21 @@ describe("summarizeTicket", () => {
     expect(summary.totalThb).toBe(2000);
   });
 
+  test("ยอดรวมไม่ตรง (TOTAL_MISMATCH) → CONFIRMED นับยอดเลย แต่ยังเก็บแจ้งเตือนไว้ใน issues", () => {
+    const parsed = parseTicket("74=20\n47=20\nລວມ50");
+    expect(hasBlockingIssues(parsed)).toBe(false);
+
+    const summary = summarizeTicket(parsed);
+    expect(summary.status).toBe("CONFIRMED");
+    expect(summary.betCount).toBe(2);
+    expect(summary.totalLak).toBe(40_000);
+    expect(summary.issues).toEqual([{ code: "TOTAL_MISMATCH", line: 0, text: "50 ≠ 40" }]);
+  });
+
   test("มีบรรทัดที่อ่านไม่ออก → REVIEW ยังไม่นับยอดเลย", () => {
-    const summary = summarizeTicket(parseTicket("32.72=300\n399=?"));
+    const parsed = parseTicket("32.72=300\n399=?");
+    expect(hasBlockingIssues(parsed)).toBe(true);
+    const summary = summarizeTicket(parsed);
     expect(summary.status).toBe("REVIEW");
     expect(summary.bets).toEqual([]);
     expect(summary.totalLak).toBe(0);

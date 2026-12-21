@@ -17,6 +17,7 @@ mock.module("@/i18n/client", () => ({ useI18n: () => i18n }));
 
 const { DrawDialog } = await import("@/app/(dashboard)/draws/_components/draw-dialog");
 const { DealerDialog } = await import("@/app/(dashboard)/dealers/_components/dealer-dialog");
+const { TicketDialog } = await import("@/app/(dashboard)/tickets/_components/ticket-dialog");
 
 afterEach(cleanup);
 
@@ -105,5 +106,36 @@ describe("<DealerDialog />", () => {
       ocrModel: "gemma4:31b",
       ocrStrongModel: "claude-opus-5-5",
     });
+  });
+});
+
+describe("<TicketDialog />", () => {
+  test("ยอดรวมไม่ตรง (TOTAL_MISMATCH) → แจ้งเตือนในตัวอย่าง แต่ไม่ขึ้นช่อง force/รอตรวจ และบันทึกนับยอดได้เลย", async () => {
+    const onSubmit = mock((_values: unknown) => {});
+    render(
+      <TicketDialog
+        open
+        onOpenChange={() => {}}
+        ticket={null}
+        draws={[{ id: "draw-1", name: "ງວດ 01/10/2026", status: "OPEN" }]}
+        customers={[]}
+        rules={[]}
+        groupReads={{}}
+        defaultDrawId="draw-1"
+        onSubmit={onSubmit}
+        onEditImage={() => {}}
+      />,
+    );
+
+    const textarea = screen.getByRole("textbox", { name: i18n.t("tickets.text") });
+    fireEvent.change(textarea, { target: { value: "74=20\n47=20\nລວມ50" } });
+
+    expect(screen.getByRole("alert").textContent).toContain(i18n.t("tickets.issueTOTAL_MISMATCH"));
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByText(i18n.t("tickets.willReview"))).toBeNull();
+
+    submit();
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0]![0]).toMatchObject({ drawId: "draw-1", text: "74=20\n47=20\nລວມ50", force: false });
   });
 });

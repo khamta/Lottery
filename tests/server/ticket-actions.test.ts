@@ -254,6 +254,20 @@ describe("createTicket", () => {
     });
   });
 
+  test("ยอดรวมที่แจ้งไม่ตรง (TOTAL_MISMATCH) → นับยอดทันทีไม่ต้องติ๊ก force แต่ยังเก็บแจ้งเตือนไว้", async () => {
+    const result = await createTicket({ ...valid, text: "74=20\n47=20\nລວມ50" });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.data.status).toBe("CONFIRMED");
+    expect(briefBets()).toEqual(["74 TOP LAK 20000", "47 TOP LAK 20000"]);
+    expect([...db.tickets.values()][0]).toMatchObject({
+      status: "CONFIRMED",
+      betCount: 2,
+      totalLak: 40_000,
+      issues: [{ code: "TOTAL_MISMATCH", line: 0, text: "50 ≠ 40" }],
+    });
+  });
+
   test("มีบรรทัดที่อ่านไม่ออก → โพยรอตรวจ ยังไม่นับยอดและไม่มีรายการแทง", async () => {
     const result = await createTicket({ ...valid, text: "32.72=300\n399=?" });
 

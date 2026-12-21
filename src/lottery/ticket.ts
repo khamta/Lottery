@@ -27,13 +27,19 @@ export function isTicketMessage(parsed: ParsedTicket) {
   return parsed.bets.length > 0 || parsed.issues.length > 0;
 }
 
+/** ปัญหาที่ทำให้โพยต้องรอตรวจก่อนนับยอด — ยอดรวมที่ลูกค้าแจ้งไม่ตรง (TOTAL_MISMATCH) ไม่บล็อก (แจ้งเตือนไว้ใน issues แต่นับยอดเลย) */
+export function hasBlockingIssues(parsed: ParsedTicket) {
+  return parsed.issues.some((issue) => issue.code !== "TOTAL_MISMATCH");
+}
+
 /**
  * ผลการแยกข้อความ → สถานะและยอดของโพย
- * อ่านได้ครบทุกบรรทัด = CONFIRMED · มีบรรทัดที่อ่านไม่ออก = REVIEW (ยังไม่นับยอด)
+ * อ่านได้ครบทุกบรรทัด = CONFIRMED (ยอดรวมที่แจ้งไม่ตรงยังนับยอดเลย แต่เก็บ TOTAL_MISMATCH ไว้แจ้งเตือน)
+ * มีบรรทัดที่อ่านไม่ออก = REVIEW (ยังไม่นับยอด)
  * force = คนตรวจยืนยันให้นับเฉพาะบรรทัดที่อ่านได้
  */
 export function summarizeTicket(parsed: ParsedTicket, force = false): TicketSummary {
-  const confirmed = parsed.bets.length > 0 && (parsed.issues.length === 0 || force);
+  const confirmed = parsed.bets.length > 0 && (!hasBlockingIssues(parsed) || force);
   const bets = confirmed ? parsed.bets : [];
 
   return {

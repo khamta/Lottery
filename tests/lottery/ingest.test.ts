@@ -498,13 +498,21 @@ describe("ข้อความยอดรวมที่ส่งแยก (�
     expect(state.bets).toHaveLength(10);
   });
 
-  test("ยอดไม่ตรง → โพยกลับไปรอตรวจ ยอดถูกถอนออกจนกว่าคนจะตรวจ", async () => {
+  test("ยอดไม่ตรง → ยังนับยอดตามเดิม และเก็บ TOTAL_MISMATCH ไว้แจ้งเตือน", async () => {
     await ingestMessage(db, message("wa-1", bets));
     const result = await ingestMessage(db, message("wa-2", "ລວມ200"));
 
-    expect(result).toMatchObject({ action: "total-attached", status: "REVIEW" });
-    expect(state.bets).toEqual([]);
-    expect(onlyTicket()).toMatchObject({ totalLak: 0, issues: [{ code: "TOTAL_MISMATCH" }] });
+    expect(result).toMatchObject({ action: "total-attached", status: "CONFIRMED" });
+    expect(state.bets).toHaveLength(10);
+    expect(onlyTicket()).toMatchObject({ totalLak: 150_000, betCount: 10, issues: [{ code: "TOTAL_MISMATCH" }] });
+  });
+
+  test("โพยที่มีบรรทัดยอดรวมไม่ตรงในข้อความเดียว → นับยอดเลยตั้งแต่ตอนรับเข้า", async () => {
+    const result = await ingestMessage(db, message("wa-1", "74=20\n47=20\nລວມ50"));
+
+    expect(result).toMatchObject({ action: "created", status: "CONFIRMED" });
+    expect(state.bets).toHaveLength(2);
+    expect(onlyTicket()).toMatchObject({ totalLak: 40_000, betCount: 2, issues: [{ code: "TOTAL_MISMATCH", line: 0, text: "50 ≠ 40" }] });
   });
 
   test("ยอดรวมของคนอื่น ไม่ถูกต่อเข้าโพยนี้", async () => {
@@ -657,11 +665,11 @@ describe("รูปโพย (ingestImage → applyOcr)", () => {
     expect(await releaseHeldTickets(withTickets, "dealer-1")).toBe(0);
   });
 
-  test("ยอดรวมใต้รูปไม่ตรงกับที่อ่านได้ (OCR อ่านตกหล่น) → รอตรวจ", async () => {
+  test("ยอดรวมใต้รูปไม่ตรงกับที่อ่านได้ แต่ทุกบรรทัดอ่านได้ครบ → นับยอดเลย พร้อมเก็บ TOTAL_MISMATCH ไว้แจ้งเตือน", async () => {
     await ingestImage(db, imageMessage("wa-img", { caption: "ລວມ500" }));
     await applyOcr(db, "ticket-1", { text: "32=300\n45=100", ocr });
 
-    expect(onlyTicket()).toMatchObject({ status: "REVIEW", totalLak: 0 });
+    expect(onlyTicket()).toMatchObject({ status: "CONFIRMED", totalLak: 400_000, betCount: 2 });
     expect(onlyTicket().issues).toEqual([{ code: "TOTAL_MISMATCH", line: 0, text: "500 ≠ 400" }]);
   });
 
@@ -793,12 +801,12 @@ describe("อ่านรูปที่เก็บไว้ใหม่เม�
   test("กติกาใหม่ได้ข้อความต่างจากเดิม → อ่านโพยใหม่ คงคำบรรยายใต้รูปไว้", async () => {
     await ingestImage(db, imageMessage("ລວມ450"));
     await applyOcr(db, "ticket-1", { text: "32=300\n45=100", ocr });
-    expect(onlyTicket()).toMatchObject({ status: "REVIEW" }); // ยอดรวมไม่ตรง (400 ≠ 450)
+    expect(onlyTicket()).toMatchObject({ status: "CONFIRMED", totalLak: 400_000, issues: [{ code: "TOTAL_MISMATCH" }] }); // ยอดรวมไม่ตรง (450 ≠ 400) ก็นับยอดเลย
 
     const result = await reapplyOcr(db, "ticket-1");
 
     expect(result).toEqual({ action: "ocr", ticketId: "ticket-1", status: "CONFIRMED" });
-    expect(onlyTicket()).toMatchObject({ rawText: "32=300\n45=100\n77=50\n\nລວມ450", totalLak: 450_000 });
+    expect(onlyTicket()).toMatchObject({ rawText: "32=300\n45=100\n77=50\n\nລວມ450", totalLak: 450_000, issues: [] });
     expect(state.images.get("ticket-1")).toMatchObject({ ocrText: "32=300\n45=100\n77=50" });
     expect(state.auditRows.at(-1)).toMatchObject({ action: "UPDATE", userId: null });
   });

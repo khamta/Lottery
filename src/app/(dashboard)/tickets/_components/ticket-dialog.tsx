@@ -36,7 +36,7 @@ import { useI18n } from "@/i18n/client";
 import { DEFAULT_LAK_MULTIPLIER, parseTicket } from "@/lottery/parser";
 import type { ReadRuleSpec } from "@/lottery/read-rules";
 import { groupParseOptions, type GroupReadSettings } from "@/lottery/group-read";
-import { isTicketMessage } from "@/lottery/ticket";
+import { hasBlockingIssues, isTicketMessage } from "@/lottery/ticket";
 import {
   canRereadImage,
   ocrStatusText,
@@ -152,7 +152,7 @@ export function TicketDialog({
   );
 
   const drawOpen = draws.find((draw) => draw.id === drawId)?.status === "OPEN";
-  const hasIssues = parsed.issues.length > 0;
+  const hasIssues = hasBlockingIssues(parsed);
   const canForce = hasIssues && parsed.bets.length > 0;
   const canSave = drawOpen && isTicketMessage(parsed);
 
