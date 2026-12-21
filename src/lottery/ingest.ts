@@ -396,7 +396,7 @@ export async function ingestImage(db: PrismaClient, message: IncomingImage): Pro
 /**
  * OCR อ่านรูปเสร็จ → เอาข้อความที่แปลงได้ใส่หน้าข้อความเดิมของโพย (คำบรรยายรูป / ยอดรวมที่ส่งตามมา)
  * แล้วอ่านเหมือนข้อความในแชตทั่วไป ตามสวิตช์ "นับยอดอัตโนมัติ" ของแม่หวย (dealers.aiAutoCount)
- * เปิด: อ่านได้ครบทุกบรรทัด = นับยอดเลย (ยอดรวมไม่ตรงก็นับยอดเลย แต่เก็บแจ้งเตือนไว้) · มีบรรทัดที่อ่านไม่ออก = รอตรวจกับรูป · ปิด: รอคนตรวจทุกใบ
+ * เปิด: อ่านได้ครบทุกบรรทัดและยอดรวมตรง = นับยอดเลย · มีบรรทัดที่อ่านไม่ออก/ยอดรวมไม่ตรง = รอตรวจกับรูป · ปิด: รอคนตรวจทุกใบ
  * ไม่ได้อะไรที่เป็นโพยเลย = ยังรอคนดูรูป
  * คนบันทึกโพยไปก่อนแล้ว (พิมพ์เองระหว่างรอคิว) หรืองวดปิดแล้ว → เก็บผล OCR ไว้เฉย ๆ ไม่แตะข้อความที่คนแก้
  */
@@ -506,6 +506,7 @@ export async function reapplyOcr(db: PrismaClient, ticketId: string): Promise<In
       lakMultiplier: before.lakMultiplier,
       rules: await rulesOf(tx, draw.dealerId),
       ...(await groupReadOf(tx, before.groupId)),
+      allowTotalMismatch: false,
     };
     const { fromImage, text } = withImageText(ocrText, after.rest, options, after.separator || "\n\n");
     await tx.ticketImage.update({ where: { ticketId }, data: { ocrText: fromImage } });
@@ -634,7 +635,7 @@ async function queueImageReread(
   return { stalePath: edited && image.originalPath && image.path !== image.originalPath ? image.path : null };
 }
 
-/** ข้อความที่มีแต่ยอดรวม → ต่อท้ายโพยล่าสุดของคนเดิม แล้วอ่านใหม่ (ยอดไม่ตรงยังนับยอดตามเดิม แจ้งเตือนไว้ใน issues) */
+/** ข้อความที่มีแต่ยอดรวม → ต่อท้ายโพยล่าสุดของคนเดิม แล้วอ่านใหม่ (โพยข้อความยอดไม่ตรงยังนับยอดตามเดิม · โพยจากรูปยอดไม่ตรง = กลับไปรอตรวจ) */
 async function attachTotal(db: PrismaClient, message: IncomingMessage): Promise<IngestResult> {
   return db.$transaction(async (tx) => {
     const at = message.sentAt ?? new Date();
@@ -654,6 +655,7 @@ async function attachTotal(db: PrismaClient, message: IncomingMessage): Promise<
       lakMultiplier: before.lakMultiplier,
       rules: await rulesOf(tx, message.dealerId),
       ...(await groupReadOf(tx, before.groupId)),
+      allowTotalMismatch: !image,
     };
     // โพยนั้นยังไม่มีข้อความ (ถอดรหัสไม่ได้) หรือมียอดรวมอยู่แล้ว → ไม่ใช่ยอดรวมของโพยนี้
     // โพยจากรูปต่อได้แม้ยังไม่ได้อ่านรูป — ยอดรวมมักส่งตามรูปมาทันที ก่อน OCR อ่านเสร็จ
@@ -684,10 +686,10 @@ export async function editMessage(db: PrismaClient, waMessageId: string, text: s
   return db.$transaction(async (tx) => {
     const existing = await tx.ticket.findUnique({
       where: { waMessageId },
-      include: { draw: { select: { status: true, closesAt: true, dealerId: true } } },
+      include: { draw: { select: { status: true, closesAt: true, dealerId: true } }, image: { select: { id: true } } },
     });
     if (!existing) return { action: "skipped", reason: "unknown-message" };
-    const { draw, ...before } = existing;
+    const { draw, image, ...before } = existing;
     if (!acceptsTickets(draw)) return { action: "skipped", reason: "draw-closed" };
 
     // แก้จนไม่เหลือรายการแทง → เก็บเป็นโพยรอตรวจให้คนตัดสินใจ ไม่ลบเอง
@@ -695,6 +697,7 @@ export async function editMessage(db: PrismaClient, waMessageId: string, text: s
       lakMultiplier: before.lakMultiplier,
       rules: await rulesOf(tx, draw.dealerId),
       ...(await groupReadOf(tx, before.groupId)),
+      allowTotalMismatch: !image,
     };
     const read = keepHold(readTicketText(text, options) ?? unreadable(text, before.lakMultiplier), before.issues);
     const ticket = await rewriteTicket(tx, before, read.fields, read.bets);
@@ -768,7 +771,12 @@ export async function releaseHeldTickets(db: PrismaClient, dealerId: string): Pr
 
   let counted = 0;
   for (const { group, ...ticket } of held) {
-    const next = readTicketText(ticket.rawText, { lakMultiplier: ticket.lakMultiplier, rules, ...groupParseOptions(group) });
+    const next = readTicketText(ticket.rawText, {
+      lakMultiplier: ticket.lakMultiplier,
+      rules,
+      ...groupParseOptions(group),
+      allowTotalMismatch: false,
+    });
     if (!next) continue;
     await db.$transaction(async (tx) => {
       const updated = await rewriteTicket(tx, ticket, next.fields, next.bets);
@@ -826,7 +834,7 @@ export async function rereadTickets(
     const read = (list: readonly ReadRuleSpec[]) =>
       reread(
         ticket.rawText,
-        { lakMultiplier: ticket.lakMultiplier, rules: list, ...groupParseOptions(group) },
+        { lakMultiplier: ticket.lakMultiplier, rules: list, ...groupParseOptions(group), allowTotalMismatch: !image },
         imagePending,
         ticket.issues,
       );
@@ -879,6 +887,7 @@ export async function rereadGroupTickets(db: PrismaClient, groupId: string, user
       lakMultiplier: ticket.lakMultiplier,
       rules: rulesByDealer.get(draw.dealerId),
       ...groupParseOptions(group),
+      allowTotalMismatch: !image,
     };
     const imagePending = !!image && hasIssue(ticket.issues, "FROM_IMAGE");
     const next =

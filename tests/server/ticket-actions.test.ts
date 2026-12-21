@@ -360,6 +360,24 @@ describe("updateTicket", () => {
     expect((db.auditRows[0].changes as Row).status).toEqual({ from: "REVIEW", to: "CONFIRMED" });
   });
 
+  test("แก้โพยจากรูปที่ยอดรวมไม่ตรง (ไม่ติ๊ก force) → ยังรอตรวจเหมือนเดิม", async () => {
+    const created = await createTicket({ ...valid, text: "74=20\n47=20" });
+    const id = created.ok ? created.data.id : "";
+    db.images.set(id, { ticketId: id, path: "tickets/2026-10/img.jpg", ocrStatus: "DONE" });
+
+    const result = await updateTicket({ ...valid, id, text: "74=20\n47=20\nລວມ50" });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.data.status).toBe("REVIEW");
+    expect(db.bets).toEqual([]);
+    expect(db.tickets.get(id)).toMatchObject({
+      status: "REVIEW",
+      betCount: 0,
+      totalLak: 0,
+      issues: [{ code: "TOTAL_MISMATCH", line: 0, text: "50 ≠ 40" }],
+    });
+  });
+
   test("แก้โพยที่นับยอดแล้ว → รายการแทงเดิมถูกแทนที่ ไม่ซ้อนยอด", async () => {
     const created = await createTicket(valid);
     const id = created.ok ? created.data.id : "";

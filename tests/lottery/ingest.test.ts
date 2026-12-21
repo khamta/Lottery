@@ -665,12 +665,24 @@ describe("รูปโพย (ingestImage → applyOcr)", () => {
     expect(await releaseHeldTickets(withTickets, "dealer-1")).toBe(0);
   });
 
-  test("ยอดรวมใต้รูปไม่ตรงกับที่อ่านได้ แต่ทุกบรรทัดอ่านได้ครบ → นับยอดเลย พร้อมเก็บ TOTAL_MISMATCH ไว้แจ้งเตือน", async () => {
+  test("ยอดรวมใต้รูปไม่ตรงกับที่อ่านได้ (OCR อ่านตกหล่น) → รอตรวจ", async () => {
     await ingestImage(db, imageMessage("wa-img", { caption: "ລວມ500" }));
     await applyOcr(db, "ticket-1", { text: "32=300\n45=100", ocr });
 
-    expect(onlyTicket()).toMatchObject({ status: "CONFIRMED", totalLak: 400_000, betCount: 2 });
+    expect(onlyTicket()).toMatchObject({ status: "REVIEW", totalLak: 0 });
     expect(onlyTicket().issues).toEqual([{ code: "TOTAL_MISMATCH", line: 0, text: "500 ≠ 400" }]);
+  });
+
+  test("โพยจากรูป: ยอดรวมส่งตามมาหลัง OCR อ่านแล้วไม่ตรง → กลับไปรอตรวจ", async () => {
+    await ingestImage(db, imageMessage("wa-img"));
+    await applyOcr(db, "ticket-1", { text: "32=300\n45=100", ocr });
+    expect(onlyTicket()).toMatchObject({ status: "CONFIRMED", totalLak: 400_000 });
+
+    const total = await ingestMessage(db, message("wa-total", "ລວມ500"));
+
+    expect(total).toMatchObject({ action: "total-attached", status: "REVIEW" });
+    expect(onlyTicket()).toMatchObject({ status: "REVIEW", totalLak: 0, issues: [{ code: "TOTAL_MISMATCH", line: 0, text: "500 ≠ 400" }] });
+    expect(state.bets).toEqual([]);
   });
 
   test("OCR ไม่ได้อะไรที่เป็นโพย → ยังรอคนดูรูป", async () => {
@@ -801,7 +813,7 @@ describe("อ่านรูปที่เก็บไว้ใหม่เม�
   test("กติกาใหม่ได้ข้อความต่างจากเดิม → อ่านโพยใหม่ คงคำบรรยายใต้รูปไว้", async () => {
     await ingestImage(db, imageMessage("ລວມ450"));
     await applyOcr(db, "ticket-1", { text: "32=300\n45=100", ocr });
-    expect(onlyTicket()).toMatchObject({ status: "CONFIRMED", totalLak: 400_000, issues: [{ code: "TOTAL_MISMATCH" }] }); // ยอดรวมไม่ตรง (450 ≠ 400) ก็นับยอดเลย
+    expect(onlyTicket()).toMatchObject({ status: "REVIEW" }); // โพยจากรูป: ยอดรวมไม่ตรง (450 ≠ 400) ยังรอตรวจ
 
     const result = await reapplyOcr(db, "ticket-1");
 

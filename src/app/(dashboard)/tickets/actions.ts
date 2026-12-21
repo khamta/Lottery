@@ -42,7 +42,13 @@ import { REREAD_DRAW_MAX, rereadableWhere } from "./filters";
  * ข้อความโพย → ข้อมูลที่จะบันทึก + รายการแทงที่นับยอด
  * groupId = กลุ่ม WhatsApp ของโพยที่แก้ — อ่านด้วยตั้งค่าของกลุ่มนั้น (group-read.ts) · โพยคีย์เองไม่มีกลุ่ม
  */
-async function readTicket(tx: Prisma.TransactionClient, input: TicketInput, dealerId: string, groupId: string | null = null) {
+async function readTicket(
+  tx: Prisma.TransactionClient,
+  input: TicketInput,
+  dealerId: string,
+  groupId: string | null = null,
+  hasImage = false,
+) {
   const draw = await tx.draw.findFirst({ where: { id: input.drawId, dealerId }, select: { status: true, closesAt: true } });
   if (!draw) throw new Error("tickets.drawNotFound");
   if (!acceptsTickets(draw)) throw new Error("tickets.drawNotOpen");
@@ -59,7 +65,12 @@ async function readTicket(tx: Prisma.TransactionClient, input: TicketInput, deal
   const rules = await rulesOf(tx, dealerId);
   const read = readTicketText(
     input.text,
-    { lakMultiplier: customer?.lakMultiplier ?? DEFAULT_LAK_MULTIPLIER, rules, ...(await groupReadOf(tx, groupId)) },
+    {
+      lakMultiplier: customer?.lakMultiplier ?? DEFAULT_LAK_MULTIPLIER,
+      rules,
+      ...(await groupReadOf(tx, groupId)),
+      allowTotalMismatch: !hasImage,
+    },
     input.force,
   );
   if (!read) throw new Error("tickets.noBets");
@@ -127,13 +138,13 @@ export const updateTicket = createAction(
     const ticket = await prisma.$transaction(async (tx) => {
       const existing = await tx.ticket.findFirst({
         where: { id, draw: { dealerId } },
-        include: { draw: { select: { status: true, closesAt: true } } },
+        include: { draw: { select: { status: true, closesAt: true } }, image: { select: { id: true } } },
       });
       if (!existing) throw new Error("tickets.notFound");
-      const { draw, ...before } = existing;
+      const { draw, image, ...before } = existing;
       if (!acceptsTickets(draw)) throw new Error("tickets.drawNotOpen");
 
-      const { data, bets } = await readTicket(tx, input, dealerId, before.groupId);
+      const { data, bets } = await readTicket(tx, input, dealerId, before.groupId, !!image);
 
       await tx.bet.deleteMany({ where: { ticketId: id } });
       const ticket = await tx.ticket.update({ where: { id }, data: { ...data, editedAt: new Date() } });

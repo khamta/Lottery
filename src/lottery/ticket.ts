@@ -5,6 +5,8 @@ import type { ReadRuleSpec } from "./read-rules";
 export type ReadOptions = Pick<ParseOptions, "threeDigitBottom" | "defaultCurrency"> & {
   lakMultiplier: number;
   rules?: readonly ReadRuleSpec[];
+  /** ยอดรวมที่แจ้งไม่ตรง (TOTAL_MISMATCH) ยังนับยอดเลย — ค่าเริ่มต้น true (โพยข้อความ) · false = โพยจากรูป (ยังรอตรวจเหมือนเดิม) */
+  allowTotalMismatch?: boolean;
 };
 
 export type TicketStatusValue = "CONFIRMED" | "REVIEW";
@@ -27,19 +29,23 @@ export function isTicketMessage(parsed: ParsedTicket) {
   return parsed.bets.length > 0 || parsed.issues.length > 0;
 }
 
-/** ปัญหาที่ทำให้โพยต้องรอตรวจก่อนนับยอด — ยอดรวมที่ลูกค้าแจ้งไม่ตรง (TOTAL_MISMATCH) ไม่บล็อก (แจ้งเตือนไว้ใน issues แต่นับยอดเลย) */
-export function hasBlockingIssues(parsed: ParsedTicket) {
-  return parsed.issues.some((issue) => issue.code !== "TOTAL_MISMATCH");
+/**
+ * ปัญหาที่ทำให้โพยต้องรอตรวจก่อนนับยอด
+ * allowTotalMismatch = true (โพยข้อความ): ยอดรวมที่แจ้งไม่ตรง (TOTAL_MISMATCH) ไม่บล็อก (แจ้งเตือนไว้ใน issues แต่นับยอดเลย)
+ * allowTotalMismatch = false (โพยจากรูป): ยอดรวมไม่ตรงยังรอตรวจเหมือนเดิม (มักเกิดจาก AI อ่านรูปตกหล่น)
+ */
+export function hasBlockingIssues(parsed: ParsedTicket, allowTotalMismatch = true) {
+  return allowTotalMismatch ? parsed.issues.some((issue) => issue.code !== "TOTAL_MISMATCH") : parsed.issues.length > 0;
 }
 
 /**
  * ผลการแยกข้อความ → สถานะและยอดของโพย
- * อ่านได้ครบทุกบรรทัด = CONFIRMED (ยอดรวมที่แจ้งไม่ตรงยังนับยอดเลย แต่เก็บ TOTAL_MISMATCH ไว้แจ้งเตือน)
+ * อ่านได้ครบทุกบรรทัด = CONFIRMED (โพยข้อความที่ยอดรวมไม่ตรงยังนับยอดเลย · โพยจากรูปยังรอตรวจ)
  * มีบรรทัดที่อ่านไม่ออก = REVIEW (ยังไม่นับยอด)
  * force = คนตรวจยืนยันให้นับเฉพาะบรรทัดที่อ่านได้
  */
-export function summarizeTicket(parsed: ParsedTicket, force = false): TicketSummary {
-  const confirmed = parsed.bets.length > 0 && (!hasBlockingIssues(parsed) || force);
+export function summarizeTicket(parsed: ParsedTicket, force = false, allowTotalMismatch = true): TicketSummary {
+  const confirmed = parsed.bets.length > 0 && (!hasBlockingIssues(parsed, allowTotalMismatch) || force);
   const bets = confirmed ? parsed.bets : [];
 
   return {
@@ -57,10 +63,10 @@ export function summarizeTicket(parsed: ParsedTicket, force = false): TicketSumm
  * คืน null เมื่อข้อความไม่ใช่โพย
  */
 export function readTicketText(text: string, options: ReadOptions, force = false) {
-  const { lakMultiplier } = options;
+  const { lakMultiplier, allowTotalMismatch = true } = options;
   const parsed = parseTicket(text, options);
   if (!isTicketMessage(parsed)) return null;
-  const summary = summarizeTicket(parsed, force);
+  const summary = summarizeTicket(parsed, force, allowTotalMismatch);
 
   return {
     fields: {
@@ -130,6 +136,6 @@ export function holdForReview(read: TicketRecord): TicketRecord {
  *   ปิด   รอคนตรวจทุกใบ — นับยอดเมื่อกดบันทึกในหน้าตรวจโพย
  */
 export function readAiTicketText(text: string, options: ReadOptions, autoCount: boolean): TicketRecord | null {
-  const read = readTicketText(text, options);
+  const read = readTicketText(text, { ...options, allowTotalMismatch: false });
   return read && !autoCount ? holdForReview(read) : read;
 }

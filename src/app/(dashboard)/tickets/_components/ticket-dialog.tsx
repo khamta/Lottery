@@ -152,7 +152,7 @@ export function TicketDialog({
   );
 
   const drawOpen = draws.find((draw) => draw.id === drawId)?.status === "OPEN";
-  const hasIssues = hasBlockingIssues(parsed);
+  const hasIssues = hasBlockingIssues(parsed, !hasImage);
   const canForce = hasIssues && parsed.bets.length > 0;
   const canSave = drawOpen && isTicketMessage(parsed);
 

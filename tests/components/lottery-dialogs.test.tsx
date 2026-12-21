@@ -138,4 +138,48 @@ describe("<TicketDialog />", () => {
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(onSubmit.mock.calls[0]![0]).toMatchObject({ drawId: "draw-1", text: "74=20\n47=20\nລວມ50", force: false });
   });
+
+  test("โพยจากรูปที่ยอดรวมไม่ตรง (TOTAL_MISMATCH) → ยังขึ้นช่อง force และข้อความรอตรวจเหมือนเดิม", () => {
+    render(
+      <TicketDialog
+        open
+        onOpenChange={() => {}}
+        ticket={{
+          id: "ticket-img",
+          billNo: "BNO261001000001",
+          drawId: "draw-1",
+          drawName: "ງວດ 01/10/2026",
+          customerId: null,
+          customerName: null,
+          senderName: "Noy",
+          source: "WHATSAPP",
+          status: "REVIEW",
+          rawText: "74=20\n47=20\nລວມ50",
+          lakMultiplier: 1000,
+          note: null,
+          issueCount: 1,
+          ocrStatus: "DONE",
+          ocrReader: null,
+          imageEditedAt: null,
+          groupId: null,
+          isNew: false,
+          betCount: 0,
+          totalLak: 0,
+          totalThb: 0,
+          createdAt: "2026-10-01T00:00:00.000Z",
+        }}
+        draws={[{ id: "draw-1", name: "ງວດ 01/10/2026", status: "OPEN" }]}
+        customers={[]}
+        rules={[]}
+        groupReads={{}}
+        defaultDrawId="draw-1"
+        onSubmit={() => {}}
+        onEditImage={() => {}}
+      />,
+    );
+
+    expect(screen.getByRole("alert").textContent).toContain(i18n.t("tickets.issueTOTAL_MISMATCH"));
+    expect(screen.getByRole("checkbox")).toBeDefined();
+    expect(screen.getByText(i18n.t("tickets.willReview"))).toBeDefined();
+  });
 });

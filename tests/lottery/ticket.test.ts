@@ -13,15 +13,22 @@ describe("summarizeTicket", () => {
     expect(summary.totalThb).toBe(2000);
   });
 
-  test("ยอดรวมไม่ตรง (TOTAL_MISMATCH) → CONFIRMED นับยอดเลย แต่ยังเก็บแจ้งเตือนไว้ใน issues", () => {
+  test("ยอดรวมไม่ตรง (TOTAL_MISMATCH) — โพยข้อความนับยอดเลย · โพยจากรูปยังรอตรวจ", () => {
     const parsed = parseTicket("74=20\n47=20\nລວມ50");
-    expect(hasBlockingIssues(parsed)).toBe(false);
+    expect(hasBlockingIssues(parsed, true)).toBe(false);
+    expect(hasBlockingIssues(parsed, false)).toBe(true);
 
-    const summary = summarizeTicket(parsed);
-    expect(summary.status).toBe("CONFIRMED");
-    expect(summary.betCount).toBe(2);
-    expect(summary.totalLak).toBe(40_000);
-    expect(summary.issues).toEqual([{ code: "TOTAL_MISMATCH", line: 0, text: "50 ≠ 40" }]);
+    const textSummary = summarizeTicket(parsed, false, true);
+    expect(textSummary.status).toBe("CONFIRMED");
+    expect(textSummary.betCount).toBe(2);
+    expect(textSummary.totalLak).toBe(40_000);
+    expect(textSummary.issues).toEqual([{ code: "TOTAL_MISMATCH", line: 0, text: "50 ≠ 40" }]);
+
+    const imageSummary = summarizeTicket(parsed, false, false);
+    expect(imageSummary.status).toBe("REVIEW");
+    expect(imageSummary.betCount).toBe(0);
+    expect(imageSummary.totalLak).toBe(0);
+    expect(imageSummary.issues).toEqual([{ code: "TOTAL_MISMATCH", line: 0, text: "50 ≠ 40" }]);
   });
 
   test("มีบรรทัดที่อ่านไม่ออก → REVIEW ยังไม่นับยอดเลย", () => {

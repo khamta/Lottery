@@ -239,6 +239,7 @@ export function TicketsView({
         ...groupParseOptions(editing?.groupId ? groupReads[editing.groupId] : null),
       }),
       values.force,
+      !editing?.ocrStatus,
     );
 
     const shared = {
