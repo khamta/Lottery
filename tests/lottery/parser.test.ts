@@ -3345,3 +3345,72 @@ describe("ยอดบน/ล่างแยกกันที่มีสกุ
     expect(parseTicket("30=100₭ ບົນ.ລ່າງ20฿").issues.map((i) => i.code)).toEqual(["UNREADABLE"]);
   });
 });
+
+describe("วันที่ปี 3 หลัก (026 = 2026) และคำว่า ໂຄ (= ໂຕ / ປ່ອງ)", () => {
+  test("รูป 1: ທບິ21/12/026 เป็นวันที่หัวโพย ไม่นับเป็นบรรทัดอ่านไม่ออก", () => {
+    const ticket = parseTicket("ທບິ21/12/026\n11/51/91=5\n211/251/291=2\nລວມ21.000");
+    expect(ticket.issues).toEqual([]);
+    expect(ticket.needsReview).toBe(false);
+    expect(ticket.notes).toEqual(["ທບິ21/12/026"]);
+    expect(brief(ticket.bets)).toEqual([
+      "11 TOP LAK 5000",
+      "51 TOP LAK 5000",
+      "91 TOP LAK 5000",
+      "211 TOP LAK 2000",
+      "251 TOP LAK 2000",
+      "291 TOP LAK 2000",
+    ]);
+    expect(ticket.declaredTotal).toBe(21);
+    expect(ticket.typedTotal).toBe(21);
+  });
+
+  test("รูป 2: 40.80.16.56.96.08ໂຄ2 → ໂຄ = ໂຕ / ປ່ອງ (6 รายการ เลขละ 2,000 กีบ)", () => {
+    const ticket = parseTicket("40.80.16.56.96.08ໂຄ2");
+    expect(ticket.issues).toEqual([]);
+    expect(ticket.needsReview).toBe(false);
+    expect(brief(ticket.bets)).toEqual([
+      "40 TOP LAK 2000",
+      "80 TOP LAK 2000",
+      "16 TOP LAK 2000",
+      "56 TOP LAK 2000",
+      "96 TOP LAK 2000",
+      "08 TOP LAK 2000",
+    ]);
+    expect(ticket.typedTotal).toBe(12);
+  });
+
+  test("รูป 3: ອາເສັດ.21.12.026 เป็นวันที่หัวโพย", () => {
+    const ticket = parseTicket("ອາເສັດ.21.12.026\n11.51.91./5\nລວມບິນ=15");
+    expect(ticket.issues).toEqual([]);
+    expect(ticket.needsReview).toBe(false);
+    expect(ticket.notes).toEqual(["ອາເສັດ.21.12.026"]);
+    expect(brief(ticket.bets)).toEqual([
+      "11 TOP LAK 5000",
+      "51 TOP LAK 5000",
+      "91 TOP LAK 5000",
+    ]);
+    expect(ticket.declaredTotal).toBe(15);
+    expect(ticket.typedTotal).toBe(15);
+  });
+
+  test("รูปแบบอื่นของ ໂຄ และวันที่ปี 0yy (ไม่แตะเลขล้วนและชื่อคน)", () => {
+    expect(brief(parseTicket("40.80 ໂຄລະ 5ບລ").bets)).toEqual([
+      "40 TOP LAK 5000",
+      "40 BOTTOM LAK 5000",
+      "80 TOP LAK 5000",
+      "80 BOTTOM LAK 5000",
+    ]);
+    expect(brief(parseTicket("40.80\nໂຄ3").bets)).toEqual(["40 TOP LAK 3000", "80 TOP LAK 3000"]);
+    // 21/12/026 เดี่ยว ๆ เป็นวันที่ · แต่ 21.12.026 ล้วน ๆ ไม่มีชื่อยังเป็นเลขแทงที่ไม่มียอด
+    const standalone = parseTicket("21/12/026\n11=5");
+    expect(standalone.issues).toEqual([]);
+    expect(standalone.notes).toEqual(["21/12/026"]);
+    expect(parseTicket("21.12.026").issues.map((i) => i.code)).toEqual(["NO_AMOUNT"]);
+    // วันที่ไม่จริงในปฏิทิน (55/99/026) ไม่ถือเป็นวันที่
+    expect(parseTicket("ທບິ55/99/026\n11=5").issues.map((i) => i.code)).toEqual(["UNREADABLE"]);
+    // ชื่อคนที่มี ໂຄ ไม่โดนแปลง
+    const named = parseTicket("ໂຄສິດ\n11=5");
+    expect(named.notes).toEqual(["ໂຄສິດ"]);
+    expect(named.issues).toEqual([]);
+  });
+});

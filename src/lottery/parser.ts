@@ -419,35 +419,39 @@ const DIVIDED_TOTAL = /^(\d{1,3}(?:[.,]\d{3})+|\d+)\s*(?:฿|₭|ກີບ|ກ�
 const CURRENCY_TOTAL_LINE = /^(\d{1,3}(?:[.,]\d{3})+|\d+)\s*(?:฿|b|baht|thb|บาท|บาด|ບາດ|k|₭|ກີບ|ກິບ|กีบ|กิบ|kip|lak|ພັນ|พัน)$/iu;
 /** ชื่อลูกค้านำหน้ายอดใต้เส้นคั่น (มี . ในชื่อได้): "ອ.ເຕວ  56" → "ອ.ເຕວ" */
 const DIVIDED_NAME = /^([\p{L}\p{M}][\p{L}\p{M}.\s]*?)[\s:.\-]*(?=\d)/u;
-/** วันที่ d/m/yyyy · d-m-yy · yyyy-mm-dd (คั่นด้วย / - . ได้) */
-const DATE = /(?<!\d)(?:(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4}|\d{2})|\d{4}[/.\-]\d{1,2}[/.\-]\d{1,2})(?!\d)/g;
+/** วันที่ d/m/yyyy · d/m/0yy · d-m-yy · yyyy-mm-dd (คั่นด้วย / - . ได้) */
+const DATE = /(?<!\d)(?:(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4}|0\d{2}|\d{2})|\d{4}[/.\-]\d{1,2}[/.\-]\d{1,2})(?!\d)/g;
 /** เบอร์โทร: ตัวเลขติดกัน 8 หลักขึ้นไป หรือกลุ่มที่มีเลข 4 หลัก (020 5555 1234 / 020-555-1234) */
 const PHONE = /\+?(?<!\d)(?:\d{8,}|\d{2,4}[\s-]\d{3,4}[\s-]\d{4})(?!\d)/g;
+
+function isValidDayMonth(day: number, month: number, year: number) {
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return month >= 1 && month <= 12 && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
 
 /**
  * บรรทัดที่ตัวเลขทุกตัวเป็นวันที่หรือเบอร์โทร (ที่เหลือเป็นชื่อ/อีโมจิ) — ไม่ใช่รายการแทง
  * รับเฉพาะรูปแบบที่เป็นเลขแทงไม่ได้: ปี 4 หลัก / วันหรือเดือนหลักเดียว / เลข 4 หลักขึ้นไป
- * ("30.10.26" อาจเป็นเลข 30 10 26 จึงไม่ถือเป็นวันที่) — มีตัวหนังสือในบรรทัดด้วย ("ຊື້ເລກ…02/10/26") = วันที่แน่นอน
+ * ("30.10.26" / "21.12.026" ล้วน ๆ อาจเป็นเลขแทง จึงไม่ถือเป็นวันที่) — มีตัวหนังสือในบรรทัดด้วย ("ຊື້ເລກ…02/10/26" · "ທບິ21/12/026") = วันที่แน่นอน
  */
 function isDateOrPhoneLine(text: string) {
   // ธงชาติ (🇹🇭16/11/26🇹🇭 — Windows แสดงเป็น "TH") บอกว่าเป็นหัวโพยเหมือนตัวหนังสือ
   const words = /[\p{L}\p{Regional_Indicator}]/u.test(text);
   const rest = text
-    .replace(DATE, (match, day?: string, month?: string, year?: string) =>
-      day === undefined || year!.length === 4 || day.length === 1 || month!.length === 1 || words ? "" : match,
-    )
+    .replace(DATE, (match, day?: string, month?: string, year?: string) => {
+      if (day === undefined) return "";
+      // ปี 3 หลักแบบย่อ (026 = 2026) ต้องเป็นวันที่จริงในปฏิทิน (กันเลขสุ่มอย่าง 55/99/026)
+      if (year!.length === 3 && !isValidDayMonth(Number(day), Number(month), 2000 + Number(year))) return match;
+      return year!.length === 4 || day.length === 1 || month!.length === 1 || words ? "" : match;
+    })
     .replace(PHONE, "");
   return rest !== text && !/\d/.test(rest);
 }
-/** บรรทัดที่เป็นวันที่ d/m/yy หรือ d-m-yy อย่างเดียว และเป็นวันที่จริงในปฏิทิน */
+/** บรรทัดที่เป็นวันที่ d/m/yy · d-m-yy · d/m/0yy อย่างเดียว และเป็นวันที่จริงในปฏิทิน */
 function isStandaloneDate(text: string) {
-  const match = text.trim().match(/^(\d{1,2})\s*([/-])\s*(\d{1,2})\s*\2\s*(\d{2})$/);
+  const match = text.trim().match(/^(\d{1,2})\s*([/-])\s*(\d{1,2})\s*\2\s*(0?\d{2})$/);
   if (!match) return false;
-  const day = Number(match[1]);
-  const month = Number(match[3]);
-  const year = 2000 + Number(match[4]);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return month >= 1 && month <= 12 && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  return isValidDayMonth(Number(match[1]), Number(match[3]), 2000 + Number(match[4]));
 }
 /** วันที่/เดือนไม่มีปี: วันหลักเดียว ("7/10") หรือ วัน.เดือน + ชื่อหวย ("18.12.ລາວ" · "ລາວ 18/12") */
 const LOTTERY_LABEL = String.raw`(?:(?:ຫວຍ|หวย)\s*)?(?:ລາວ|ลาว|ໄທ|ไทย|ไท)`;
@@ -554,6 +558,8 @@ function normalize(text: string) {
     .replace(/ຫັລກ/g, "ຫລັກ")
     // ໂຕ ที่ปนตัวอักษรไทย (โຕ / ໂต) = ໂຕ
     .replace(/โຕ|ໂต/g, "ໂຕ")
+    // ໂຄ หน้ายอด = ໂຕ / ປ່ອງ (พิมพ์ ຄ แทน ຕ — เฉพาะหน้ายอด/ລະ/=/ພັນ กันแตะชื่อคน)
+    .replace(/ໂຄ(?=\s*(?:ລະ|ລ່ະ|ละ|ล่ะ|[=.:;]|\d|ພັນ|พัน))/g, "ໂຕ")
     // ລາ່ງ / ລ້າງ / ລາ້ງ · ลา่ง / ล้าง / ลา้ง = ລ່າງ / ล่าง (วางไม้เอกหลังสระอา หรือใช้ไม้โทแทนไม้เอก)
     .replace(/ລາ່ງ|ລ້າງ|ລາ້ງ/g, "ລ່າງ")
     .replace(/ลา่ง|ล้าง|ลา้ง/g, "ล่าง")
@@ -1895,7 +1901,9 @@ function readTicket(input: string, options: ParseOptions, wide: boolean): Parsed
     // · ลงท้ายด้วยตัวคั่น ("02-04-06-" = เขียนต่อบรรทัดล่าง)
     // หลายเลขที่เป็นเลข 2 ตัวล้วนอื่น ๆ ไม่รับ — อาจเป็นเลขฐานของ ຫລັກ ("32 72 11" / "45=20" ยังรอตรวจ)
     const singles = waiting.every(
-      (wait) => wait.numbers.length === 1 || wait.continued || wait.numbers.some((n) => n.length === 3),
+      (wait) =>
+        !isStandaloneDate(wait.issue.text) &&
+        (wait.numbers.length === 1 || wait.continued || wait.numbers.some((n) => n.length === 3)),
     );
     const filled: typeof unmarked = [];
     if (!hundreds && result.amount && singles) {
