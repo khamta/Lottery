@@ -49,7 +49,10 @@ async function readTicket(
   groupId: string | null = null,
   hasImage = false,
 ) {
-  const draw = await tx.draw.findFirst({ where: { id: input.drawId, dealerId }, select: { status: true, closesAt: true } });
+  const draw = await tx.draw.findFirst({
+    where: { id: input.drawId, dealerId },
+    select: { status: true, closesAt: true, drawDate: true },
+  });
   if (!draw) throw new Error("tickets.drawNotFound");
   if (!acceptsTickets(draw)) throw new Error("tickets.drawNotOpen");
 
@@ -69,6 +72,7 @@ async function readTicket(
       lakMultiplier: customer?.lakMultiplier ?? DEFAULT_LAK_MULTIPLIER,
       rules,
       ...(await groupReadOf(tx, groupId)),
+      drawDate: draw.drawDate,
       allowTotalMismatch: !hasImage,
     },
     input.force,

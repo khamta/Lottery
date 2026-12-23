@@ -2,7 +2,7 @@ import { parseTicket, type Currency, type ParsedBet, type ParsedTicket, type Par
 import type { ReadRuleSpec } from "./read-rules";
 
 /** ตัวคูณกีบของลูกค้า + เงื่อนไขอ่านโพยของแม่หวย (ไม่ระบุ = ไม่มีเงื่อนไขเพิ่ม) + ตั้งค่าของกลุ่ม WhatsApp (group-read.ts) */
-export type ReadOptions = Pick<ParseOptions, "threeDigitBottom" | "defaultCurrency"> & {
+export type ReadOptions = Pick<ParseOptions, "threeDigitBottom" | "defaultCurrency" | "drawDate"> & {
   lakMultiplier: number;
   rules?: readonly ReadRuleSpec[];
   /** ยอดรวมที่แจ้งไม่ตรง (TOTAL_MISMATCH) ยังนับยอดเลย — ค่าเริ่มต้น true (โพยข้อความ) · false = โพยจากรูป (ยังรอตรวจเหมือนเดิม) */

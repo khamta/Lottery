@@ -212,7 +212,7 @@ async function findTarget(tx: Tx, message: MessageMeta) {
       OR: [{ closesAt: null }, { closesAt: { gt: message.sentAt ?? new Date() } }],
     },
     orderBy: [{ drawDate: "desc" }, { createdAt: "desc" }],
-    select: { id: true, createdAt: true },
+    select: { id: true, createdAt: true, drawDate: true },
   });
   if (!draw) return { skip: "no-open-draw" } as const;
   if (message.offline && message.sentAt && message.sentAt < draw.createdAt) return { skip: "before-draw" } as const;
@@ -269,7 +269,7 @@ export async function ingestMessage(db: PrismaClient, message: IncomingMessage):
   const result = await db.$transaction(async (tx): Promise<IngestResult | null> => {
     const existing = await tx.ticket.findUnique({
       where: { waMessageId: message.id },
-      include: { draw: { select: { status: true, closesAt: true } } },
+      include: { draw: { select: { status: true, closesAt: true, drawDate: true } } },
     });
 
     if (existing) {
@@ -277,8 +277,11 @@ export async function ingestMessage(db: PrismaClient, message: IncomingMessage):
       if (!isPlaceholder(before)) return { action: "skipped", reason: "duplicate" };
       if (!acceptsTickets(draw)) return { action: "skipped", reason: "draw-closed" };
 
-      // ข้อความจริงของโพยที่เคยถอดรหัสไม่ได้มาถึงแล้ว
-      if (!isTicket) {
+      const read = isTicket
+        ? readTicketText(message.text, { lakMultiplier: before.lakMultiplier, rules, ...group, drawDate: draw.drawDate })
+        : null;
+      // ข้อความจริงของโพยที่เคยถอดรหัสไม่ได้มาถึงแล้ว (แต่ไม่ใช่โพย เช่น พิมพ์แค่วันที่งวด)
+      if (!read) {
         await tx.ticket.delete({ where: { id: before.id } });
         await logAudit(tx, {
           action: "DELETE",
@@ -290,8 +293,6 @@ export async function ingestMessage(db: PrismaClient, message: IncomingMessage):
         return null;
       }
 
-      // isTicket ไม่ขึ้นกับตัวคูณ จึงไม่มีทางเป็น null ตรงนี้
-      const read = readTicketText(message.text, { lakMultiplier: before.lakMultiplier, rules, ...group })!;
       const ticket = await rewriteTicket(tx, before, read.fields, read.bets);
       await logAudit(tx, {
         action: "UPDATE",
@@ -313,7 +314,9 @@ export async function ingestMessage(db: PrismaClient, message: IncomingMessage):
       lakMultiplier: target.customer?.lakMultiplier ?? DEFAULT_LAK_MULTIPLIER,
       rules,
       ...group,
-    })!;
+      drawDate: target.draw.drawDate,
+    });
+    if (!read) return null;
     const ticket = await createTicket(tx, message, target.draw.id, target.customer?.id ?? null, read);
     return { action: "created", ticketId: ticket.id, status: ticket.status };
   });
@@ -356,7 +359,7 @@ export async function ingestImage(db: PrismaClient, message: IncomingImage): Pro
     };
     const existing = await tx.ticket.findUnique({
       where: { waMessageId: message.id },
-      include: { draw: { select: { status: true, closesAt: true } }, image: { select: { id: true } } },
+      include: { draw: { select: { status: true, closesAt: true, drawDate: true } }, image: { select: { id: true } } },
     });
 
     if (existing) {
@@ -365,7 +368,12 @@ export async function ingestImage(db: PrismaClient, message: IncomingImage): Pro
       if (!acceptsTickets(draw)) return { action: "skipped", reason: "draw-closed" };
 
       // ข้อความที่เคยถอดรหัสไม่ได้ จริง ๆ แล้วเป็นรูป
-      const read = readImageTicketText(message.caption, { lakMultiplier: before.lakMultiplier, rules, ...group });
+      const read = readImageTicketText(message.caption, {
+        lakMultiplier: before.lakMultiplier,
+        rules,
+        ...group,
+        drawDate: draw.drawDate,
+      });
       const ticket = await rewriteTicket(tx, before, read.fields, read.bets);
       await tx.ticketImage.create({ data: { ...imageData, ticketId: ticket.id } });
       await logAudit(tx, {
@@ -386,6 +394,7 @@ export async function ingestImage(db: PrismaClient, message: IncomingImage): Pro
       lakMultiplier: target.customer?.lakMultiplier ?? DEFAULT_LAK_MULTIPLIER,
       rules,
       ...group,
+      drawDate: target.draw.drawDate,
     });
     const ticket = await createTicket(tx, message, target.draw.id, target.customer?.id ?? null, read);
     await tx.ticketImage.create({ data: { ...imageData, ticketId: ticket.id } });
@@ -404,7 +413,10 @@ export async function applyOcr(db: PrismaClient, ticketId: string, outcome: OcrO
   return db.$transaction(async (tx) => {
     const existing = await tx.ticket.findUnique({
       where: { id: ticketId },
-      include: { draw: { select: { status: true, closesAt: true, dealerId: true } }, image: { select: { ocrStatus: true } } },
+      include: {
+        draw: { select: { status: true, closesAt: true, dealerId: true, drawDate: true } },
+        image: { select: { ocrStatus: true } },
+      },
     });
     if (!existing?.image) return { action: "skipped", reason: "unknown-message" };
     const { draw, image, ...before } = existing;
@@ -439,6 +451,7 @@ export async function applyOcr(db: PrismaClient, ticketId: string, outcome: OcrO
       lakMultiplier: before.lakMultiplier,
       rules: await rulesOf(tx, draw.dealerId),
       ...(await groupReadOf(tx, before.groupId)),
+      drawDate: draw.drawDate,
     };
     const { fromImage, text } = withImageText(outcome.text, before.rawText, options);
     await tx.ticketImage.update({ where: { ticketId }, data: { ...done, ocrText: fromImage } });
@@ -478,7 +491,7 @@ export async function reapplyOcr(db: PrismaClient, ticketId: string): Promise<In
     const existing = await tx.ticket.findUnique({
       where: { id: ticketId },
       include: {
-        draw: { select: { status: true, closesAt: true, dealerId: true } },
+        draw: { select: { status: true, closesAt: true, dealerId: true, drawDate: true } },
         image: { select: { ocrStatus: true, ocr: true, ocrText: true } },
       },
     });
@@ -506,6 +519,7 @@ export async function reapplyOcr(db: PrismaClient, ticketId: string): Promise<In
       lakMultiplier: before.lakMultiplier,
       rules: await rulesOf(tx, draw.dealerId),
       ...(await groupReadOf(tx, before.groupId)),
+      drawDate: draw.drawDate,
       allowTotalMismatch: false,
     };
     const { fromImage, text } = withImageText(ocrText, after.rest, options, after.separator || "\n\n");
@@ -579,7 +593,7 @@ async function queueImageReread(
   const existing = await tx.ticket.findFirst({
     where: { id: ticketId, draw: { dealerId } },
     include: {
-      draw: { select: { status: true, closesAt: true } },
+      draw: { select: { status: true, closesAt: true, drawDate: true } },
       image: { select: { ocrStatus: true, ocrText: true, path: true, originalPath: true } },
     },
   });
@@ -600,6 +614,7 @@ async function queueImageReread(
     lakMultiplier: before.lakMultiplier,
     rules: await rulesOf(tx, dealerId),
     ...(await groupReadOf(tx, before.groupId)),
+    drawDate: draw.drawDate,
   });
   // แก้รูป = คนแก้โพย (ปุ่ม "แก้ไขล่าสุด" ของหน้าโพย) · สั่งอ่านใหม่เฉย ๆ ไม่นับ
   const ticket = await rewriteTicket(tx, before, edited ? { ...read.fields, editedAt: new Date() } : read.fields, read.bets);
@@ -647,14 +662,15 @@ async function attachTotal(db: PrismaClient, message: IncomingMessage): Promise<
         draw: { dealerId: message.dealerId, status: "OPEN" },
       },
       orderBy: { createdAt: "desc" },
-      include: { image: { select: { id: true } } },
+      include: { image: { select: { id: true } }, draw: { select: { drawDate: true } } },
     });
     if (!found) return { action: "skipped", reason: "not-ticket" };
-    const { image, ...before } = found;
+    const { image, draw, ...before } = found;
     const options = {
       lakMultiplier: before.lakMultiplier,
       rules: await rulesOf(tx, message.dealerId),
       ...(await groupReadOf(tx, before.groupId)),
+      drawDate: draw?.drawDate,
       allowTotalMismatch: !image,
     };
     // โพยนั้นยังไม่มีข้อความ (ถอดรหัสไม่ได้) หรือมียอดรวมอยู่แล้ว → ไม่ใช่ยอดรวมของโพยนี้
@@ -686,7 +702,10 @@ export async function editMessage(db: PrismaClient, waMessageId: string, text: s
   return db.$transaction(async (tx) => {
     const existing = await tx.ticket.findUnique({
       where: { waMessageId },
-      include: { draw: { select: { status: true, closesAt: true, dealerId: true } }, image: { select: { id: true } } },
+      include: {
+        draw: { select: { status: true, closesAt: true, dealerId: true, drawDate: true } },
+        image: { select: { id: true } },
+      },
     });
     if (!existing) return { action: "skipped", reason: "unknown-message" };
     const { draw, image, ...before } = existing;
@@ -697,6 +716,7 @@ export async function editMessage(db: PrismaClient, waMessageId: string, text: s
       lakMultiplier: before.lakMultiplier,
       rules: await rulesOf(tx, draw.dealerId),
       ...(await groupReadOf(tx, before.groupId)),
+      drawDate: draw.drawDate,
       allowTotalMismatch: !image,
     };
     const read = keepHold(readTicketText(text, options) ?? unreadable(text, before.lakMultiplier), before.issues);
@@ -763,18 +783,19 @@ const sameAsStored = (
 export async function releaseHeldTickets(db: PrismaClient, dealerId: string): Promise<number> {
   const tickets = await db.ticket.findMany({
     where: { draw: { dealerId, status: "OPEN" }, status: "REVIEW", rawText: { not: "" } },
-    include: { group: { select: GROUP_READ_SELECT } },
+    include: { group: { select: GROUP_READ_SELECT }, draw: { select: { drawDate: true } } },
   });
   const held = tickets.filter((ticket) => hasIssue(ticket.issues, "AI_HOLD"));
   if (held.length === 0) return 0;
   const rules = await rulesOf(db, dealerId);
 
   let counted = 0;
-  for (const { group, ...ticket } of held) {
+  for (const { group, draw, ...ticket } of held) {
     const next = readTicketText(ticket.rawText, {
       lakMultiplier: ticket.lakMultiplier,
       rules,
       ...groupParseOptions(group),
+      drawDate: draw?.drawDate,
       allowTotalMismatch: false,
     });
     if (!next) continue;
@@ -813,7 +834,7 @@ export async function rereadTickets(
 ): Promise<number> {
   const tickets = await db.ticket.findMany({
     where: { draw: { dealerId, status: "OPEN" }, rawText: { not: "" } },
-    include: { image: { select: { id: true } }, group: { select: GROUP_READ_SELECT } },
+    include: { image: { select: { id: true } }, group: { select: GROUP_READ_SELECT }, draw: { select: { drawDate: true } } },
   });
   const confirmed = tickets.filter((ticket) => ticket.status === "CONFIRMED").map((ticket) => ticket.id);
   const byUser = new Set(
@@ -828,13 +849,19 @@ export async function rereadTickets(
   );
 
   let changed = 0;
-  for (const { image, group, ...ticket } of tickets) {
+  for (const { image, group, draw, ...ticket } of tickets) {
     if (ticket.status === "CONFIRMED" && byUser.has(ticket.id)) continue;
     const imagePending = !!image && hasIssue(ticket.issues, "FROM_IMAGE");
     const read = (list: readonly ReadRuleSpec[]) =>
       reread(
         ticket.rawText,
-        { lakMultiplier: ticket.lakMultiplier, rules: list, ...groupParseOptions(group), allowTotalMismatch: !image },
+        {
+          lakMultiplier: ticket.lakMultiplier,
+          rules: list,
+          ...groupParseOptions(group),
+          drawDate: draw?.drawDate,
+          allowTotalMismatch: !image,
+        },
         imagePending,
         ticket.issues,
       );
@@ -874,7 +901,7 @@ export async function rereadGroupTickets(db: PrismaClient, groupId: string, user
     where: { groupId, draw: { status: "OPEN" }, rawText: { not: "" } },
     include: {
       image: { select: { id: true } },
-      draw: { select: { dealerId: true, status: true, closesAt: true } },
+      draw: { select: { dealerId: true, status: true, closesAt: true, drawDate: true } },
     },
   });
 
@@ -887,6 +914,7 @@ export async function rereadGroupTickets(db: PrismaClient, groupId: string, user
       lakMultiplier: ticket.lakMultiplier,
       rules: rulesByDealer.get(draw.dealerId),
       ...groupParseOptions(group),
+      drawDate: draw.drawDate,
       allowTotalMismatch: !image,
     };
     const imagePending = !!image && hasIssue(ticket.issues, "FROM_IMAGE");

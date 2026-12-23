@@ -146,12 +146,13 @@ export function TicketDialog({
   const lakMultiplier =
     customers.find((customer) => customer.id === customerId)?.lakMultiplier ?? DEFAULT_LAK_MULTIPLIER;
   const groupRead = ticket?.groupId ? groupReads[ticket.groupId] : undefined;
+  const selectedDraw = draws.find((draw) => draw.id === drawId);
   const parsed = React.useMemo(
-    () => parseTicket(text, { lakMultiplier, rules, ...groupParseOptions(groupRead) }),
-    [text, lakMultiplier, rules, groupRead],
+    () => parseTicket(text, { lakMultiplier, rules, ...groupParseOptions(groupRead), drawDate: selectedDraw?.drawDate }),
+    [text, lakMultiplier, rules, groupRead, selectedDraw?.drawDate],
   );
 
-  const drawOpen = draws.find((draw) => draw.id === drawId)?.status === "OPEN";
+  const drawOpen = selectedDraw?.status === "OPEN";
   const hasIssues = hasBlockingIssues(parsed, !hasImage);
   const canForce = hasIssues && parsed.bets.length > 0;
   const canSave = drawOpen && isTicketMessage(parsed);

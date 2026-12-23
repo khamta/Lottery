@@ -3414,3 +3414,97 @@ describe("วันที่ปี 3 หลัก (026 = 2026) และคำ�
     expect(named.issues).toEqual([]);
   });
 });
+
+describe("หัววันที่ติด ລາວ · บรรทัดต่อขึ้นต้นจุด · ขีดคู่ (--) คั่นยอด · ชื่อมีลูกน้ำหน้ายอดรวม", () => {
+  test("รูป 1: ລາວ22/12/26 เป็นวันที่หัวโพย ไม่ตัด ລາວ ทิ้งจนกลายเป็นเลขไม่มีราคารอตรวจ", () => {
+    const ticket = parseTicket("ລາວ22/12/26\n33=5\n73=6\n224=2\n264\n222\n262=2\n332=1\nລວມ20");
+    expect(ticket.issues).toEqual([]);
+    expect(ticket.needsReview).toBe(false);
+    expect(ticket.notes).toEqual(["ລາວ22/12/26"]);
+    expect(ticket.bets).toHaveLength(7);
+    expect(ticket.declaredTotal).toBe(20);
+    expect(ticket.typedTotal).toBe(20);
+  });
+
+  test("รูป 2: .96.69=100 ขึ้นต้นด้วยจุดดึงบรรทัดเลขด้านบนมารวมยอดและเป็นเลขฐานให้ ໃສ່ຫລັກ ครบทุกตัว", () => {
+    const ticket = parseTicket("06.60.90.66.99\n.96.69=100\n\nໃສ່ຫລັກ6,9ແລະ0=30");
+    expect(ticket.issues).toEqual([]);
+    expect(ticket.needsReview).toBe(false);
+    // 7 เลข 2 ตัว (เลขละ 100k = 700k) + 3 หลัก × 7 เลขฐาน = 21 เลข 3 ตัว (เลขละ 30k = 630k)
+    expect(ticket.bets).toHaveLength(28);
+    expect(ticket.typedTotal).toBe(1330);
+    expect(ticket.bets.filter((b) => b.digits === 2).map((b) => b.number)).toEqual([
+      "06", "60", "90", "66", "99", "96", "69",
+    ]);
+  });
+
+  test("รูป 3: 39.79.13.53.93.09.49.89.00.20.60--50 → ขีดคู่ (--) คั่นยอด 50,000 กีบ", () => {
+    const ticket = parseTicket("39.79.13.53.93.09.49.89.00.20.60--50");
+    expect(ticket.issues).toEqual([]);
+    expect(ticket.needsReview).toBe(false);
+    expect(ticket.bets).toHaveLength(11);
+    expect(ticket.bets.every((b) => b.position === "TOP" && b.amount === 50_000)).toBe(true);
+    expect(ticket.typedTotal).toBe(550);
+
+    // ขีดคู่ใช้ได้แม้ในโพยที่ใช้ขีดเดี่ยวคั่นเลข
+    const mixed = parseTicket("11-51-91--20\n22-62=10");
+    expect(mixed.issues).toEqual([]);
+    expect(brief(mixed.bets)).toEqual([
+      "11 TOP LAK 20000",
+      "51 TOP LAK 20000",
+      "91 TOP LAK 20000",
+      "22 TOP LAK 10000",
+      "62 TOP LAK 10000",
+    ]);
+  });
+
+  test("รูป 4: ອ,ຄຳຫລ້າ 50 (ชื่อมีลูกน้ำนำหน้ายอดรวมบรรทัดท้าย) → 6 รายการ รวม 50,000 กีบตรงกัน", () => {
+    const ticket = parseTicket("37,77=15ພ\n33,73,137,177=5ພ\nອ,ຄຳຫລ້າ 50");
+    expect(ticket.issues).toEqual([]);
+    expect(ticket.needsReview).toBe(false);
+    expect(ticket.notes).toEqual(["ອ,ຄຳຫລ້າ"]);
+    expect(ticket.bets).toHaveLength(6);
+    expect(ticket.declaredTotal).toBe(50);
+    expect(ticket.typedTotal).toBe(50);
+  });
+
+  test("ประโยคนำลงท้ายด้วย เอา / ເອົາ หน้าเลขแรก (ດາວເອົາ-547-905-509-745-ໂຕລະ3000ແດ່ເດີ)", () => {
+    const ticket = parseTicket("ດາວເອົາ-547-905-509-745-ໂຕລະ3000ແດ່ເດີ");
+    expect(ticket.issues).toEqual([]);
+    expect(ticket.needsReview).toBe(false);
+    expect(brief(ticket.bets)).toEqual([
+      "547 TOP LAK 3000",
+      "905 TOP LAK 3000",
+      "509 TOP LAK 3000",
+      "745 TOP LAK 3000",
+    ]);
+    expect(ticket.typedTotal).toBe(12);
+
+    // รูปแบบอื่น · ไม่กระทบ เอาแต่3โต / ເອົາທັງ2-3ໂຕ / ເອົາຫລັກ
+    expect(brief(parseTicket("เอา 11.51=10").bets)).toEqual(["11 TOP LAK 10000", "51 TOP LAK 10000"]);
+    expect(parseTicket("เอาแต่3โต\n123=5").issues).toEqual([]);
+    expect(parseTicket("11.51=10\nເອົາຫລັກ2=5").issues).toEqual([]);
+  });
+
+  test("บรรทัดเลข 3 ตัวบนสุดตรงกับวันที่งวด (22.12.26 ในงวด 22/12/2026) → นับเป็นวันที่ ไม่ใช่เลขแทง", () => {
+    const drawDate = new Date("2026-12-22T00:00:00.000Z");
+    const ticket = parseTicket("22.12.26\n30-100\n70-100\nລວມ:200", { drawDate });
+    expect(ticket.issues).toEqual([]);
+    expect(ticket.needsReview).toBe(false);
+    expect(ticket.notes).toEqual(["22.12.26"]);
+    expect(brief(ticket.bets)).toEqual(["30 TOP LAK 100000", "70 TOP LAK 100000"]);
+    expect(ticket.declaredTotal).toBe(200);
+    expect(ticket.typedTotal).toBe(200);
+
+    // รับเป็น ISO string · รองรับปี 026 · อยู่หลังบรรทัดชื่อ · ไม่ยืมยอดจากบรรทัดล่าง
+    const withShareBelow = parseTicket("ສົມສີ\n22.12.026\n30.70=100", { drawDate: "2026-12-22T00:00:00.000Z" });
+    expect(withShareBelow.issues).toEqual([]);
+    expect(withShareBelow.notes).toEqual(["ສົມສີ", "22.12.026"]);
+    expect(brief(withShareBelow.bets)).toEqual(["30 TOP LAK 100000", "70 TOP LAK 100000"]);
+
+    // ไม่ตรงกับวันที่งวด / ไม่ระบุวันที่งวด / ไม่ได้อยู่บนสุด → ไม่นับเป็นวันที่
+    expect(parseTicket("21.12.26\n30-100", { drawDate }).issues.map((i) => i.code)).toEqual(["NO_AMOUNT"]);
+    expect(parseTicket("22.12.26\n30-100").issues.map((i) => i.code)).toEqual(["NO_AMOUNT"]);
+    expect(parseTicket("30-100\n22.12.26", { drawDate }).bets.map((b) => b.number)).toContain("22");
+  });
+});

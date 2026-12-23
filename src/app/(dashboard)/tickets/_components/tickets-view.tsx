@@ -230,6 +230,7 @@ export function TicketsView({
   function handleSave(values: TicketInput) {
     // แยกข้อความฝั่ง client ด้วยตัวแยกชุดเดียวกับ server เพื่อให้แถวขึ้นยอดทันที
     const customer = customers.find((option) => option.id === values.customerId) ?? null;
+    const draw = draws.find((option) => option.id === values.drawId);
     const lakMultiplier = customer?.lakMultiplier ?? DEFAULT_LAK_MULTIPLIER;
     const summary = summarizeTicket(
       parseTicket(values.text, {
@@ -237,6 +238,7 @@ export function TicketsView({
         rules,
         // แก้โพยจากกลุ่ม = อ่านด้วยตั้งค่าของกลุ่มนั้น (โพยใหม่ที่คีย์เองไม่มีกลุ่ม)
         ...groupParseOptions(editing?.groupId ? groupReads[editing.groupId] : null),
+        drawDate: draw?.drawDate,
       }),
       values.force,
       !editing?.ocrStatus,
@@ -244,7 +246,7 @@ export function TicketsView({
 
     const shared = {
       drawId: values.drawId,
-      drawName: draws.find((draw) => draw.id === values.drawId)?.name ?? "",
+      drawName: draw?.name ?? "",
       customerId: customer?.id ?? null,
       customerName: customer?.name ?? null,
       status: summary.status,

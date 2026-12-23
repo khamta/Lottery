@@ -94,6 +94,8 @@ export type ParseOptions = {
   threeDigitBottom?: boolean;
   /** ตั้งค่าของกลุ่ม WhatsApp: สกุลเงินเมื่อทั้งโพยไม่ระบุสกุลเงินเลย (ไม่ระบุ = กีบ) */
   defaultCurrency?: Currency;
+  /** วันที่ของงวด (Date หรือ ISO "YYYY-MM-DD…") — บรรทัดเลข 3 ตัวบนสุดที่ตรงกับวันที่งวด (เช่น "22.12.26") นับเป็นวันที่ ไม่ใช่เลขแทง */
+  drawDate?: Date | string | null;
 };
 
 export const DEFAULT_LAK_MULTIPLIER = 1000;
@@ -383,8 +385,8 @@ const EACH_THOUSAND = /((?:ໂຕ|ຕົວ|ตัว|โต|ປ່ອງ|ປອ
 
 /** คำทักทาย / "ซื้อเลข" หน้าเลขแรก: "ສບດຊື້ເລກ807;07:…" → "807;07:…" */
 const GREETING_PREFIX = /^(?:(?:ສະບາຍດີ|ສບດ|ຂໍຊື້|ຊື້|ເລກ|ສະບາຍ|สวัสดี|ขอซื้อ|ซื้อ|เลข)\s*)+(?=\d)/u;
-/** ประโยคนำที่ลงท้ายด้วย ซื้อ / เลข หน้าเลขแรก: "ເຮົາຢາກຊື້ເລກ 14 54 94 ໂຕ 10ພັນ" → "14 54 94 ໂຕ 10ພັນ" */
-const BUY_PREFIX = /^[\p{L}\p{M}\s]*?(?:ຊື້|ເລກ|ซื้อ|เลข)\s*(?=\d)/u;
+/** ประโยคนำที่ลงท้ายด้วย ซื้อ / เลข / เอา หน้าเลขแรก: "ເຮົາຢາກຊື້ເລກ 14 54 94 ໂຕ 10ພັນ" · "ດາວເອົາ-547-905-ໂຕລະ3000" */
+const BUY_PREFIX = /^[\p{L}\p{M}\s]*?(?:(?:ຊື້|ເລກ|ซื้อ|เลข)\s*(?=\d)|(?:ເອົາ|เอา)[\s:\-./]*(?=\d{2}))/u;
 /**
  * ประโยคซื้อ + คำเรียกแม่หวย หน้าเลขแรก: "ຊື້ເລກແມ່ 15 55 95 ໂຕລະ20ພັນ" → "15 55 95 ໂຕລະ20ພັນ"
  * คำหลัง ຊື້/ເລກ ต้องไม่ใช่คำกำกับ ("ເລກລ່າງ 15=20" คงฝั่งไว้) หรือคำสำคัญ (ໂຕ / ຫລັກ …) — ดู stripBuyAddress
@@ -417,8 +419,8 @@ const DIVIDER_LINE = /^\s*(?:[_\-=—–─]{2,}|[\s_\-=—–─.*~]{3,})\s*$/u
 const DIVIDED_TOTAL = /^(\d{1,3}(?:[.,]\d{3})+|\d+)\s*(?:฿|₭|ກີບ|ກິບ|กีบ|กิบ|บาท|บาด|ບາດ)?$/u;
 /** ยอด + สกุลเงินเปล่า ๆ ใต้บรรทัดยอดรวม = ยอดรวมอีกสกุล: "ລ 30K / 250B" (ไม่มีสกุลเงิน = อาจเป็นเลขแทง ไม่รับ) */
 const CURRENCY_TOTAL_LINE = /^(\d{1,3}(?:[.,]\d{3})+|\d+)\s*(?:฿|b|baht|thb|บาท|บาด|ບາດ|k|₭|ກີບ|ກິບ|กีบ|กิบ|kip|lak|ພັນ|พัน)$/iu;
-/** ชื่อลูกค้านำหน้ายอดใต้เส้นคั่น (มี . ในชื่อได้): "ອ.ເຕວ  56" → "ອ.ເຕວ" */
-const DIVIDED_NAME = /^([\p{L}\p{M}][\p{L}\p{M}.\s]*?)[\s:.\-]*(?=\d)/u;
+/** ชื่อลูกค้านำหน้ายอดใต้เส้นคั่น / บรรทัดท้ายโพย (มี . , ในชื่อได้): "ອ.ເຕວ  56" · "ອ,ຄຳຫລ້າ 50" */
+const DIVIDED_NAME = /^([\p{L}\p{M}][\p{L}\p{M}.,\s]*?)[\s:.,\-]*(?=\d)/u;
 /** วันที่ d/m/yyyy · d/m/0yy · d-m-yy · yyyy-mm-dd (คั่นด้วย / - . ได้) */
 const DATE = /(?<!\d)(?:(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4}|0\d{2}|\d{2})|\d{4}[/.\-]\d{1,2}[/.\-]\d{1,2})(?!\d)/g;
 /** เบอร์โทร: ตัวเลขติดกัน 8 หลักขึ้นไป หรือกลุ่มที่มีเลข 4 หลัก (020 5555 1234 / 020-555-1234) */
@@ -453,6 +455,27 @@ function isStandaloneDate(text: string) {
   if (!match) return false;
   return isValidDayMonth(Number(match[1]), Number(match[3]), 2000 + Number(match[4]));
 }
+type DrawDateParts = { day: number; month: number; year: number };
+function parseDrawDate(value?: Date | string | null): DrawDateParts | null {
+  if (!value) return null;
+  if (typeof value === "string") {
+    const match = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return match ? { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) } : null;
+  }
+  if (Number.isNaN(value.getTime())) return null;
+  return { year: value.getUTCFullYear(), month: value.getUTCMonth() + 1, day: value.getUTCDate() };
+}
+/** บรรทัดเลข 3 ตัว (d.m.yy · d.m.0yy · d.m.yyyy · d/m/yy · d-m-yy) ที่ตรงกับวันที่ของงวดพอดี */
+function isDrawDateLine(text: string, drawDate: DrawDateParts | null) {
+  if (!drawDate) return false;
+  const match = text.trim().match(/^(\d{1,2})\s*([./\-])\s*(\d{1,2})\s*\2\s*(\d{4}|0\d{2}|\d{2})$/);
+  if (!match) return false;
+  const day = Number(match[1]);
+  const month = Number(match[3]);
+  const rawYear = Number(match[4]);
+  const year = match[4]!.length === 4 ? rawYear : 2000 + rawYear;
+  return day === drawDate.day && month === drawDate.month && year === drawDate.year;
+}
 /** วันที่/เดือนไม่มีปี: วันหลักเดียว ("7/10") หรือ วัน.เดือน + ชื่อหวย ("18.12.ລາວ" · "ລາວ 18/12") */
 const LOTTERY_LABEL = String.raw`(?:(?:ຫວຍ|หวย)\s*)?(?:ລາວ|ลาว|ໄທ|ไทย|ไท)`;
 const DAY_MONTH = String.raw`(?:0?[1-9]|[12]\d|3[01])\s*[./-]\s*(?:0?[1-9]|1[0-2])`;
@@ -473,6 +496,8 @@ const UNDERSCORE_LINE = /^\s*\d{2,3}\s*_\s*\d[^_=;:]*$/;
 const PLUS_LINE = /^\s*\d{2,3}(?:[\s.,\-/_]+\d{2,3})*\s*\+\s*\d[^+=;:]*$/;
 /** 26...20 · 26.66...20 · 26…20 = จุดตั้งแต่ 3 จุดหรือ … คั่นเลขกับยอด (ไม่มี = ; :) */
 const ELLIPSIS_LINE = /^\s*(\d{2,3}(?:[\s.,\-/_]+\d{2,3})*)\s*(?:\.{3,}|…)\s*(\d[^=;:…]*)$/u;
+/** 39.79.60--50 · 11-51-91--50 = ขีดตั้งแต่ 2 ตัวขึ้นไปคั่นเลขกับยอด (ไม่มี = ; :) */
+const DOUBLE_DASH_LINE = /^\s*(\d{2,3}(?:[\s.,\-/_]+\d{2,3})*)\s*-{2,}\s*(\d[^-=;:]*)$/u;
 /**
  * ตัวท้ายที่ลงท้ายด้วย ພັນ / ພ / พัน / พ / k หรือคำบอกบาท = ยอดแน่นอน
  * "32_72_29_69_5ພັນ" = "32_72_29_69=5ພັນ" · "19-99-200Bເລກບົນ" = "19-99=200Bເລກບົນ"
@@ -899,6 +924,8 @@ function parseLine(raw: string, fallback: Currency = "LAK", dashNumbers = false)
   const plus = !each && !underscore && PLUS_LINE.test(line);
   // จุดตั้งแต่ 3 จุดหรือ … คั่นเลขกับยอด: "26...20" = "26=20"
   const ellipsis = !each && !underscore && !plus ? line.match(ELLIPSIS_LINE) : null;
+  // ขีดตั้งแต่ 2 ตัวขึ้นไปคั่นเลขกับยอด: "39.79.60--50" = "39.79.60=50"
+  const doubleDash = !each && !underscore && !plus && !ellipsis ? line.match(DOUBLE_DASH_LINE) : null;
   const thousand =
     !each && !/[=;:]/.test(line)
       ? (line.match(THOUSAND_FORMAT_TAIL) ?? line.match(THOUSAND_TAIL) ?? line.match(TIMES_TAIL) ?? line.match(SLASH_TAIL) ?? line.match(SINGLE_DIGIT_TAIL))
@@ -915,9 +942,11 @@ function parseLine(raw: string, fallback: Currency = "LAK", dashNumbers = false)
           ? line.replace("+", "=")
           : ellipsis
             ? `${ellipsis[1]}=${ellipsis[2]}`
-            : single
-              ? line.replace(/^[^=]*/, (numbers) => numbers.replace(/[;:]/g, ","))
-              : line;
+            : doubleDash
+              ? `${doubleDash[1]}=${doubleDash[2]}`
+              : single
+                ? line.replace(/^[^=]*/, (numbers) => numbers.replace(/[;:]/g, ","))
+                : line;
   const parts = text.split(/[=;:]/);
   if (parts.length > 2) return { issue: "UNREADABLE" };
 
@@ -1088,8 +1117,8 @@ const ATTACHED_TOTAL = /^(.*\d\D*?)((?:ລວມ|รวม|ลวม)[^\d]*\d[^=
  */
 /** เลขหลายตัว (เว้นวรรค/ตัวคั่น) แล้ว =ยอด: "65 68 62 67 60 69 63=1.000" — ดู sharesBelow ใน parseTicket */
 const BLOCK_AMOUNT_LINE = /^(\d{2,3}(?:[\s.,\-_*×]+\d{2,3})+)\s*=\s*\d/u;
-/** เลขตัวเดียวหรือหลายตัว แล้ว =ยอด / :ยอด (มีคำกำกับหน้ายอดได้ เช่น "=ບລ30"): "23 023 923 823 =10" */
-const NUMBERS_AMOUNT_LINE = /^\d{2,3}(?:[\s.,\-/_*×]+\d{2,3})*[\s.,\-/_*×]*[=:]\s*[^=:]*\d/u;
+/** เลขตัวเดียวหรือหลายตัว แล้ว =ยอด / :ยอด (มีคำกำกับหน้ายอดได้ เช่น "=ບລ30" · ขึ้นต้นด้วยตัวคั่นต่อจากบรรทัดบนได้ เช่น ".96.69=100"): "23 023 923 823 =10" */
+const NUMBERS_AMOUNT_LINE = /^[.,\-/_]*\s*\d{2,3}(?:[\s.,\-/_*×]+\d{2,3})*[\s.,\-/_*×]*[=:]\s*[^=:]*\d/u;
 const SEMICOLON_NUMBERS = /^\d{2,3}(?:\s*[;:]\s*\d{2,3}){2,}\s*[;:]?$/;
 const STAR_NUMBERS = /^\d{2,3}(?:\s*[*×]\s*\d{2,3}){2,}\s*[*×]?$/;
 const semicolonNumbers = (text: string) =>
@@ -1202,6 +1231,7 @@ export function parseTicket(message: string, options: ParseOptions = {}): Parsed
 function readTicket(input: string, options: ParseOptions, wide: boolean): ParsedTicket {
   const message = quotePairLines(input.split(/\r?\n/)).join("\n");
   const lakMultiplier = options.lakMultiplier ?? DEFAULT_LAK_MULTIPLIER;
+  const drawDate = parseDrawDate(options.drawDate);
   /** ยอดแทงกีบที่พิมพ์ → ยอดจริง (คูณเฉพาะ 1–999 · ตั้งแต่ 1,000 = พิมพ์เต็มจำนวนแล้ว) */
   const lakAmount = (typed: number) => (typed >= LAK_FULL_BET_AMOUNT ? typed : typed * lakMultiplier);
   /** ยอดแทงกีบที่พิมพ์ → หน่วยแบบย่อ ใช้เทียบยอดรวม — 5.000 = 5 เมื่อตัวคูณ 1,000 */
@@ -1390,7 +1420,12 @@ function readTicket(input: string, options: ParseOptions, wide: boolean): Parsed
     if (numberTokens(neighbour(-1))) segment.original = `=${amount}${marks}`;
     else if (!named && numberTokens(neighbour(1))) segment.original = `${marks} ตัว ${amount}`;
   });
-  const isAwaitingNumbers = (text: string) => {
+  // บรรทัดเลข 3 ตัวแรกสุดของโพย (เหนือรายการแรก) ที่ตรงกับวันที่ของงวด ("22.12.26" ในงวด 22/12/2026) = วันที่ ไม่ใช่เลขแทง
+  const firstDigitSegment = segments.findIndex((segment) => /\d/.test(segment.original));
+  const isTopDrawDate = (index: number) =>
+    index === firstDigitSegment && isDrawDateLine(segments[index]!.original, drawDate);
+  const isAwaitingNumbers = (text: string, index: number) => {
+    if (isTopDrawDate(index)) return false;
     const tokens = numberTokens(text);
     if (!tokens || totalOf(text) || THOUSAND_FORMAT_TAIL.test(text)) return false;
     // บรรทัดที่คั่นเลขด้วยตัวอื่นแล้วปิดท้ายด้วย -ยอด หรือ /ยอด ("08.48.88-20" · "19 59 99/50") มียอดของตัวเอง
@@ -1401,7 +1436,7 @@ function readTicket(input: string, options: ParseOptions, wide: boolean): Parsed
   // belowLine > line: ຫລັກ ที่ต่อท้ายในบรรทัดเดียวกัน ("84-20ລັກ6…") — ส่วนหน้า "84-20" เป็น เลข-ยอด ไม่ใช่เลขล้วนรอยอดด้านล่าง
   for (let i = segments.length - 1, belowLine = 0; i >= 0; i--) {
     const { original: text, line } = segments[i]!;
-    const numbersOnly = isAwaitingNumbers(text);
+    const numbersOnly = isAwaitingNumbers(text, i);
     if (numbersOnly && belowLine > line) awaitsBelow.add(i);
     else belowLine = !numbersOnly && (isAmountOnlyLine(text) || HUNDREDS_LINE.test(text)) ? line : 0;
   }
@@ -1409,7 +1444,8 @@ function readTicket(input: string, options: ParseOptions, wide: boolean): Parsed
   // อ่านแบบกว้าง (ดู parseTicket): ทุกบรรทัดเลขล้วน
   // อ่านปกติ: บรรทัดเลขเดี่ยว · 4 ตัวขึ้นไป · หรือ 2–3 ตัวที่คั่นด้วยเครื่องหมายที่ไม่ใช่ช่องว่าง ("09-49-89" / "30-70" / "09.49.89")
   // ("32 72" / "32 72 50" ที่คั่นด้วยช่องว่างยังกำกวมกับ "{N} {A}" และ "30-70" ที่ทั้งโพยไม่ได้ใช้ขีดคั่นเลขยังเป็น เลข-ยอด)
-  const isShareableNumbers = (text: string) => {
+  const isShareableNumbers = (text: string, index: number) => {
+    if (isTopDrawDate(index)) return false;
     const tokens = numberTokens(text);
     if (!tokens) return false;
     if (wide) return true;
@@ -1417,7 +1453,7 @@ function readTicket(input: string, options: ParseOptions, wide: boolean): Parsed
     // บรรทัดที่คั่นเลขด้วยตัวอื่นแล้วปิดท้ายด้วย -ยอด หรือ /ยอด ("08.48.88-20" · "19 59 99/50") มียอดของตัวเอง
     if (DASH_LINE.test(text) && (!dashNumbers || tokens.length > 2)) return false;
     if (SLASH_AMOUNT_LINE.test(text) && (!slashNumbers || tokens.length > 2)) return false;
-    if (UNDERSCORE_LINE.test(text) || PLUS_LINE.test(text) || ELLIPSIS_LINE.test(text)) return false;
+    if (UNDERSCORE_LINE.test(text) || PLUS_LINE.test(text) || ELLIPSIS_LINE.test(text) || DOUBLE_DASH_LINE.test(text)) return false;
     if (tokens.length >= 4 || tokens.length === 1) return true;
     return !/\d\s+\d/.test(text);
   };
@@ -1451,7 +1487,7 @@ function readTicket(input: string, options: ParseOptions, wide: boolean): Parsed
   const sharesBelow = new Set<number>();
   for (let i = segments.length - 1, next = false; i >= 0; i--) {
     const text = segments[i]!.original;
-    const numbersOnly = isShareableNumbers(text);
+    const numbersOnly = isShareableNumbers(text, i);
     if (numbersOnly && next) {
       awaitsBelow.add(i);
       sharesBelow.add(i);
@@ -1559,9 +1595,11 @@ function readTicket(input: string, options: ParseOptions, wide: boolean): Parsed
       gap = false;
       return;
     }
-    // ລາວ03-43-83=5 = ชื่อหวยนำหน้ารายการ (ไม่ใช่ ລວມ) → ตัดชื่อทิ้งแล้วอ่านเป็นรายการ
+    // ລາວ03-43-83=5 = ชื่อหวยนำหน้ารายการ (ไม่ใช่ ລວມ และไม่ใช่วันที่อย่าง ລາວ22/12/26) → ตัดชื่อทิ้งแล้วอ่านเป็นรายการ
     const laoLabel = text.match(TOTAL_LINE);
-    if (laoLabel && laoBetLine(text, laoLabel)) text = text.replace(LAO_PREFIX, "").replace(/^[\s:/.\-]+/, "");
+    if (laoLabel && laoBetLine(text, laoLabel) && !isDateOrPhoneLine(text)) {
+      text = text.replace(LAO_PREFIX, "").replace(/^[\s:/.\-]+/, "");
+    }
     // ສາວຫູ້າ 01-41-81:5 = ชื่อลูกค้านำหน้ารายการ → เก็บชื่อเป็นหมายเหตุ แล้วอ่านเลขที่เหลือ
     const name = leadingName(text);
     if (name) {
@@ -1629,10 +1667,10 @@ function readTicket(input: string, options: ParseOptions, wide: boolean): Parsed
     }
     const closed = totalled;
     totalled = [];
-    // ไม่มีตัวเลข (ชื่อ คำทักทาย) · เอาแต่3โต · วันที่ / เบอร์โทร (03/10/2026🇱🇦 · ນາງ ແອ໋ມ 02055551234) = หมายเหตุ
+    // ไม่มีตัวเลข (ชื่อ คำทักทาย) · เอาแต่3โต · วันที่ / เบอร์โทร (03/10/2026🇱🇦 · ນາງ ແອ໋ມ 02055551234) · วันที่งวดบนสุด (22.12.26) = หมายเหตุ
     // ธงชาติถูกตัดออกจาก text แล้ว — ตรวจวันที่กับบรรทัดเดิมที่ยังมีธง (🇹🇭16/11/26🇹🇭 = หัวโพย)
     const flaggedDate = /\p{Regional_Indicator}/u.test(ruled) && isDateOrPhoneLine(ruled);
-    if (!text || !/\d/.test(text) || ONLY_THREE_LINE.test(text) || DEBT_NOTE.test(text) || BILL_NOTE.test(text) || (!totalOf(text) && (isDateOrPhoneLine(text) || flaggedDate)) || SHORT_DATE_LINE.test(text)) {
+    if (!text || !/\d/.test(text) || ONLY_THREE_LINE.test(text) || DEBT_NOTE.test(text) || BILL_NOTE.test(text) || (!totalOf(text) && (isDateOrPhoneLine(text) || flaggedDate || isTopDrawDate(index))) || SHORT_DATE_LINE.test(text)) {
       notes.push(original);
       if (DIVIDER_LINE.test(text)) afterDivider = true;
       return;

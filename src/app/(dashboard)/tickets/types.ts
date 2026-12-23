@@ -44,7 +44,7 @@ export type TicketRow = {
 export const TICKET_SORTABLE = ["billNo", "createdAt", "status", "betCount", "totalLak", "totalThb"] as const;
 
 /** ตัวเลือกในฟอร์ม/ตัวกรอง — server ส่งมาให้ client ไม่ดึงเอง */
-export type DrawOption = { id: string; name: string; status: DrawStatusValue };
+export type DrawOption = { id: string; name: string; status: DrawStatusValue; drawDate?: string };
 export type CustomerOption = { id: string; name: string; lakMultiplier: number };
 
 /** กลุ่มโพยของโพยที่ไม่มีกลุ่ม WhatsApp (คีย์เอง / ไม่รู้กลุ่ม) — ใช้ทั้งใน URL (?group=none) และ TicketSeen.groupKey */

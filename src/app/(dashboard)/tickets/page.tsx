@@ -64,7 +64,7 @@ export default async function TicketsPage({ searchParams }: PageProps) {
       where: { dealerId: current.id },
       orderBy: [{ drawDate: "desc" }, { createdAt: "desc" }],
       take: DRAW_OPTIONS,
-      select: { id: true, name: true, status: true, lottery: true },
+      select: { id: true, name: true, status: true, lottery: true, drawDate: true },
     }),
     prisma.customer.findMany({
       where: { dealerId: current.id },
@@ -231,7 +231,7 @@ export default async function TicketsPage({ searchParams }: PageProps) {
       {page.rows.some((row) => row.ocrStatus === "PENDING") ? <LiveRefresh intervalMs={OCR_REFRESH_MS} /> : null}
       <TicketsView
         page={page}
-        draws={draws}
+        draws={draws.map(({ id, name, status, drawDate }) => ({ id, name, status, drawDate: drawDate.toISOString() }))}
         customers={customers}
         rules={rules}
         groupReads={groupReads}
