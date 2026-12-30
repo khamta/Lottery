@@ -9,6 +9,7 @@ import { DataTable } from "@/components/shared/data-table";
 import { useOptimisticList } from "@/hooks/use-optimistic-list";
 import { useI18n } from "@/i18n/client";
 import type { DealerOption } from "@/lottery/dealer";
+import { DealerPicker } from "@/lottery/components/dealer-picker";
 import { currencyKey, LOTTERY_TYPES, lotteryLabel, type LotteryTypeValue } from "@/lottery/labels";
 import type { Currency } from "@/lottery/parser";
 import { cn } from "@/lib/utils";
@@ -17,8 +18,6 @@ import { formatNumber } from "@/lottery/format";
 import { assignWhatsappGroup } from "../../actions";
 import type { WhatsappGroupRow } from "../types";
 
-/** Radix Select ไม่รับค่าว่าง จึงใช้ค่านี้แทน "ไม่อ่านกลุ่มนี้" */
-const NONE = "none";
 /** อ่านรูปโพยของกลุ่ม — Radix Select รับแต่ string · on = อ่านด้วย AI (มีค่าใช้จ่าย) · off = เก็บรูปไว้รอตรวจ */
 const READ_IMAGES = { on: "whatsapp.readImagesOn", off: "whatsapp.readImagesOff" } as const;
 /** สกุลเงินเริ่มต้นของกลุ่ม — ใช้เมื่อทั้งโพยไม่ระบุสกุลเงินเลย */
@@ -113,22 +112,15 @@ function getGroupColumns({
       header: t("whatsapp.readInto"),
       enableSorting: false,
       cell: ({ row }) => (
-        <Select
-          value={row.original.dealerId ?? NONE}
-          onValueChange={(value) => onAssign(row.original, { dealerId: value === NONE ? null : value })}
-        >
-          <SelectTrigger className="w-full min-w-44 sm:w-56" aria-label={t("whatsapp.readInto")}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={NONE}>{t("whatsapp.notReading")}</SelectItem>
-            {dealers.map((dealer) => (
-              <SelectItem key={dealer.id} value={dealer.id}>
-                {dealer.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <DealerPicker
+          dealers={dealers}
+          value={row.original.dealerId}
+          noneLabel={t("whatsapp.notReading")}
+          ariaLabel={t("whatsapp.readInto")}
+          align="start"
+          triggerClassName="min-w-44 sm:w-56"
+          onChange={(dealerId) => onAssign(row.original, { dealerId })}
+        />
       ),
     },
     {

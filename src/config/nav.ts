@@ -2,6 +2,7 @@ import type { Route } from "next";
 import {
   CalendarDays,
   ChartColumn,
+  KeyRound,
   MessageCircle,
   Contact,
   History,
@@ -51,6 +52,7 @@ export const navGroups: NavGroup[] = [
       { titleKey: "nav.limits", href: "/limits", icon: ShieldAlert },
       { titleKey: "nav.readRules", href: "/read-rules", icon: ScanText },
       { titleKey: "nav.whatsapp", href: "/whatsapp", icon: MessageCircle, roles: ["ADMIN"] },
+      { titleKey: "nav.aiAccounts", href: "/ai-accounts", icon: KeyRound, roles: ["ADMIN"] },
       { titleKey: "nav.users", href: "/members", icon: Users, roles: ["ADMIN"] },
     ],
   },

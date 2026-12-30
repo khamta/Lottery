@@ -8,7 +8,14 @@ import { requireUser } from "@/lib/auth";
 import { createAction } from "@/lib/action";
 import { logAudit } from "@/lib/audit";
 import { ownerScope, requireAccess } from "@/lottery/access";
-import { ocrModelColumn, ocrStrongModelColumn } from "@/lottery/ai-models";
+import {
+  aiProviderToDb,
+  ocrAccountColumn,
+  ocrModelColumn,
+  ocrStrongAccountColumn,
+  ocrStrongModelColumn,
+  providerOf,
+} from "@/lottery/ai-models";
 import { DEALER_COOKIE } from "@/lottery/dealer";
 import {
   createDealerSchema,
@@ -16,7 +23,7 @@ import {
   selectDealerSchema,
   setDealerReadImagesSchema,
   updateDealerSchema,
-  type DealerInput,
+  type DealerParsedInput,
 } from "@/lib/validations/dealer";
 
 /**
@@ -24,13 +31,42 @@ import {
  * ยกเว้นผู้ดูแลระบบที่จัดการแม่หวยของทุกบัญชีได้ (ดู src/lottery/access.ts)
  */
 
-function toData(input: DealerInput) {
+function toData(input: DealerParsedInput) {
+  const ocrModel = ocrModelColumn(input.ocrModel);
+  const ocrAccountId = ocrAccountColumn(input.ocrAccountId, input.ocrModel);
+  const ocrStrongModel = ocrStrongModelColumn(
+    input.ocrStrongModel,
+    input.ocrModel,
+    input.ocrStrongAccountId,
+    input.ocrAccountId,
+  );
+  const ocrStrongAccountId = ocrStrongAccountColumn(
+    input.ocrStrongAccountId,
+    input.ocrStrongModel,
+    input.ocrModel,
+    input.ocrAccountId,
+  );
   return {
     name: input.name,
     note: input.note || null,
-    ocrModel: ocrModelColumn(input.ocrModel),
-    ocrStrongModel: ocrStrongModelColumn(input.ocrStrongModel, input.ocrModel),
+    ocrModel,
+    ocrAccountId,
+    ocrStrongModel,
+    ocrStrongAccountId,
   };
+}
+
+/** ตรวจว่าบัญชี AI ที่เลือกมีอยู่จริงและตรงกับผู้ให้บริการของรุ่นที่เลือก */
+async function assertAccountMatches(
+  tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0],
+  accountId: string | null,
+  model: string | null,
+) {
+  if (!accountId || !model) return;
+  const account = await tx.aiAccount.findUnique({ where: { id: accountId }, select: { provider: true } });
+  if (!account || account.provider !== aiProviderToDb(providerOf(model))) {
+    throw new Error("dealers.validation.ocrAccount");
+  }
 }
 
 /** ชื่อแม่หวยอยู่ในตัวเลือกของทุกหน้าระบบหวย */
@@ -45,7 +81,10 @@ export const createDealer = createAction(
     await requireAccess(user.id);
 
     const dealer = await prisma.$transaction(async (tx) => {
-      const dealer = await tx.dealer.create({ data: { ...toData(input), ownerId: user.id } });
+      const data = toData(input);
+      await assertAccountMatches(tx, data.ocrAccountId, data.ocrModel);
+      await assertAccountMatches(tx, data.ocrStrongAccountId, data.ocrStrongModel);
+      const dealer = await tx.dealer.create({ data: { ...data, ownerId: user.id } });
 
       await logAudit(tx, {
         action: "CREATE",
@@ -75,7 +114,10 @@ export const updateDealer = createAction(
       const before = await tx.dealer.findFirst({ where: { id, ...scope } });
       if (!before) throw new Error("dealers.notFound");
 
-      const dealer = await tx.dealer.update({ where: { id }, data: toData(input) });
+      const data = toData(input);
+      await assertAccountMatches(tx, data.ocrAccountId, data.ocrModel);
+      await assertAccountMatches(tx, data.ocrStrongAccountId, data.ocrStrongModel);
+      const dealer = await tx.dealer.update({ where: { id }, data });
 
       await logAudit(tx, {
         action: "UPDATE",

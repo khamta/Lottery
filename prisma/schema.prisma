@@ -234,9 +234,15 @@ model Dealer {
 
   /// รุ่น AI หลักที่อ่านรูปโพย (Claude หรือ Ollama Cloud) — null = อัตโนมัติ (ตาม env) · ชื่อรุ่น = รุ่นนั้นอ่านทุกรูปก่อน
   /// ดู src/lottery/ai-models.ts
-  ocrModel       String?
+  ocrModel           String?
+  /// บัญชี AI ที่ใช้กับรุ่นหลัก — null = อัตโนมัติ (เลือกบัญชีของผู้ให้บริการนั้นตามลำดับ priority)
+  ocrAccountId       String?
+  ocrAccount         AiAccount? @relation("DealerOcrAccount", fields: [ocrAccountId], references: [id], onDelete: SetNull)
   /// รุ่นที่อ่านซ้ำเมื่อรุ่นหลักอ่านไม่ผ่าน (ใช้เมื่อเลือกรุ่นหลักเอง) — null = ไม่อ่านซ้ำ
-  ocrStrongModel String?
+  ocrStrongModel     String?
+  /// บัญชี AI ที่ใช้กับรุ่นอ่านซ้ำ — null = อัตโนมัติ (เลือกบัญชีของผู้ให้บริการนั้นตามลำดับ priority)
+  ocrStrongAccountId String?
+  ocrStrongAccount   AiAccount? @relation("DealerOcrStrongAccount", fields: [ocrStrongAccountId], references: [id], onDelete: SetNull)
   /// สวิตช์หลัก: อ่านรูปโพยด้วย AI ไหม — false = ทุกกลุ่มของแม่หวยนี้เก็บรูปไว้รอตรวจ (SKIPPED) ไม่ว่ากลุ่มจะตั้งไว้อย่างไร
   /// (whatsapp_groups.readImages ไม่ถูกแก้ — เปิดกลับแล้วแต่ละกลุ่มใช้ค่าเดิม) · สั่งอ่านเองจากหน้าโพยยังทำได้
   readImages     Boolean @default(true)
@@ -588,4 +594,37 @@ model ReadRule {
 
   @@index([dealerId, isActive, createdAt])
   @@map("read_rules")
+}
+
+/// ผู้ให้บริการ AI สำหรับอ่านรูปโพย
+enum AiProviderType {
+  CLAUDE
+  OLLAMA
+}
+
+/// บัญชี / API key ของ AI สำหรับอ่านรูปโพย — จัดการที่หน้าเว็บ /ai-accounts (เฉพาะผู้ดูแลระบบ)
+/// ใส่ได้หลายบัญชีต่อผู้ให้บริการ แม่หวยเลือกรุ่นคู่กับบัญชีได้ และถ้าบัญชีที่ใช้อยู่เครดิตหมด บอทสลับไปบัญชีอื่นที่มีเครดิตอัตโนมัติ
+model AiAccount {
+  id          String         @id @default(cuid())
+  name        String         @unique
+  provider    AiProviderType
+  /// API key จริง — ห้ามส่งคืนฝั่ง client เต็ม ๆ และห้ามบันทึกดิบใน audit log
+  apiKey      String         @db.Text
+  /// Host ของ Ollama (null = https://ollama.com) — Claude ไม่ใช้
+  host        String?
+  /// ลำดับความสำคัญตอนเลือก/สลับอัตโนมัติ (เลขน้อยใช้ก่อน)
+  priority    Int            @default(10)
+  enabled     Boolean        @default(true)
+  /// บอทบันทึกเมื่อบัญชีเครดิตหมดหรือ key ใช้ไม่ได้ — ระหว่างนี้ข้ามไปใช้บัญชีอื่น (รีเซ็ตได้จากหน้าเว็บหลังเติมเครดิต)
+  pausedUntil DateTime?
+  lastError   String?
+
+  mainDealers   Dealer[] @relation("DealerOcrAccount")
+  strongDealers Dealer[] @relation("DealerOcrStrongAccount")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([provider, enabled, priority])
+  @@map("ai_accounts")
 }

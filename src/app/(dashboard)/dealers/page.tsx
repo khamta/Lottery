@@ -5,7 +5,16 @@ import { buildOrderBy, paginate, parseListParams } from "@/lib/query";
 import { PageHeader } from "@/components/shared/page-header";
 import { getTranslations } from "@/i18n/server";
 import { ownerScope } from "@/lottery/access";
-import { AI_MODEL, AI_STRONG_MODEL, OLLAMA_FALLBACK_MODELS, ocrModelField, ocrStrongModelField } from "@/lottery/ai-models";
+import {
+  AI_MODEL,
+  AI_STRONG_MODEL,
+  OLLAMA_FALLBACK_MODELS,
+  dbProviderToAi,
+  ocrAccountField,
+  ocrModelField,
+  ocrStrongModelField,
+  type AiAccountOption,
+} from "@/lottery/ai-models";
 import { getDealerContext } from "@/lottery/dealer";
 import { listOllamaVisionModels } from "@/lottery/ollama";
 import type { PageProps } from "@/types";
@@ -49,7 +58,9 @@ export default async function DealersPage({ searchParams }: PageProps) {
       name: string;
       note: string | null;
       ocrModel: string | null;
+      ocrAccountId: string | null;
       ocrStrongModel: string | null;
+      ocrStrongAccountId: string | null;
       readImages: boolean;
       ownerId: string;
       owner: { name: string | null; email: string };
@@ -65,7 +76,9 @@ export default async function DealersPage({ searchParams }: PageProps) {
       name: true,
       note: true,
       ocrModel: true,
+      ocrAccountId: true,
       ocrStrongModel: true,
+      ocrStrongAccountId: true,
       readImages: true,
       ownerId: true,
       owner: { select: { name: true, email: true } },
@@ -75,7 +88,9 @@ export default async function DealersPage({ searchParams }: PageProps) {
     map: ({ _count, ownerId, owner, ...row }) => ({
       ...row,
       ocrModel: ocrModelField(row.ocrModel),
+      ocrAccountId: ocrAccountField(row.ocrAccountId),
       ocrStrongModel: ocrStrongModelField(row.ocrStrongModel),
+      ocrStrongAccountId: ocrAccountField(row.ocrStrongAccountId),
       ownerName: ownerId === user.id ? null : (owner.name ?? owner.email),
       drawCount: _count.draws,
       customerCount: _count.customers,
@@ -85,8 +100,22 @@ export default async function DealersPage({ searchParams }: PageProps) {
   });
 
   // รุ่นของ Ollama Cloud ที่อ่านรูปได้ (ดึงสด เก็บไว้ 1 ชั่วโมง · ดึงไม่ได้ = รายการที่รู้จัก)
+  // + บัญชี AI ทั้งหมด (เรียงตาม priority) ให้เลือกคู่กับรุ่นหลัก/รุ่นอ่านซ้ำ
   const ollamaHost = process.env.OLLAMA_HOST || undefined;
-  const ollamaModels = await listOllamaVisionModels(OLLAMA_FALLBACK_MODELS, { host: ollamaHost });
+  const [ollamaModels, rawAiAccounts] = await Promise.all([
+    listOllamaVisionModels(OLLAMA_FALLBACK_MODELS, { host: ollamaHost }),
+    prisma.aiAccount.findMany({
+      orderBy: [{ priority: "asc" }, { createdAt: "asc" }],
+      select: { id: true, name: true, provider: true, enabled: true, pausedUntil: true },
+    }),
+  ]);
+  const aiAccounts: AiAccountOption[] = rawAiAccounts.map((account) => ({
+    id: account.id,
+    name: account.name,
+    provider: dbProviderToAi(account.provider),
+    enabled: account.enabled,
+    pausedUntil: account.pausedUntil?.toISOString() ?? null,
+  }));
   // ไม่ลองเรียกทุกรุ่นเพื่อดูสิทธิ์ (ollamaModelAccess) แล้ว — Ollama คิดเงินทุกคำขอตั้งแต่ 31/08/2026
   // เปิดหน้านี้ทีไรเสียเงินค่ารุ่นที่ไม่ได้ใช้ ~20 รุ่น · รุ่นที่ใช้ไม่ได้จริงจะแจ้ง error ตอนอ่านรูปอยู่แล้ว
   const ollamaAccess = {};
@@ -101,6 +130,7 @@ export default async function DealersPage({ searchParams }: PageProps) {
         ocrDefaults={{ model: AI_MODEL, strongModel: AI_STRONG_MODEL }}
         ollamaModels={ollamaModels}
         ollamaAccess={ollamaAccess}
+        aiAccounts={aiAccounts}
       />
     </>
   );

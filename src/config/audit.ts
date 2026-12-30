@@ -14,4 +14,5 @@ export const auditEntityKeys: Record<string, string> = {
   WhatsappAccount: "auditLogs.entityWhatsappAccount",
   WhatsappGroup: "auditLogs.entityWhatsappGroup",
   ReadRule: "auditLogs.entityReadRule",
+  AiAccount: "auditLogs.entityAiAccount",
 };

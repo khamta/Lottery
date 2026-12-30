@@ -9,7 +9,7 @@ import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { useOptimisticList } from "@/hooks/use-optimistic-list";
 import { useI18n } from "@/i18n/client";
 import type { DealerInput } from "@/lib/validations/dealer";
-import type { OcrModels } from "@/lottery/ai-models";
+import type { AiAccountOption, OcrModels } from "@/lottery/ai-models";
 import type { OllamaAccess } from "@/lottery/ollama";
 import { useSwitchDealer } from "@/lottery/components/dealer-switcher";
 import type { Paginated } from "@/types";
@@ -25,6 +25,7 @@ export function DealersView({
   ocrDefaults,
   ollamaModels,
   ollamaAccess,
+  aiAccounts = [],
 }: {
   page: Paginated<DealerRow>;
   currentId: string | null;
@@ -36,6 +37,8 @@ export function DealersView({
   ollamaModels: string[];
   /** รุ่น Ollama ไหนใช้ได้กับแผนของ key ตอนนี้ */
   ollamaAccess: Record<string, OllamaAccess>;
+  /** บัญชี AI ที่ตั้งไว้ในหน้า /ai-accounts */
+  aiAccounts?: AiAccountOption[];
 }) {
   const { t, intl } = useI18n();
   const { rows, isPending, mutate, tempId } = useOptimisticList(page.rows);
@@ -72,7 +75,9 @@ export function DealersView({
       name: values.name,
       note: values.note || null,
       ocrModel: values.ocrModel,
+      ocrAccountId: values.ocrAccountId,
       ocrStrongModel: values.ocrStrongModel,
+      ocrStrongAccountId: values.ocrStrongAccountId,
       updatedAt: new Date().toISOString(),
     };
 
@@ -130,6 +135,7 @@ export function DealersView({
         ocrDefaults={ocrDefaults}
         ollamaModels={ollamaModels}
         ollamaAccess={ollamaAccess}
+        aiAccounts={aiAccounts}
         onSubmit={handleSave}
       />
 

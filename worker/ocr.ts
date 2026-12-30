@@ -4,36 +4,33 @@
  *   ไฟล์รูปใน uploads (path ใน ticket_images) → AI (src/lottery/image-ai.ts) ได้ข้อความโพยตรง ๆ
  *     → applyOcr (ตัวแยกข้อความชุดเดียวกับข้อความปกติ)
  *
- * อ่านรูปด้วย AI อย่างเดียว — Claude (ANTHROPIC_API_KEY) และ/หรือ Ollama Cloud (OLLAMA_API_KEY)
- *   ไม่ได้ตั้ง key ของรุ่นที่ใช้ = รูปนั้นอ่านไม่ได้ ให้คนดูรูปเอง
- *   รุ่นหลัก (OCR_MODEL) อ่านก่อน อ่านไม่ผ่านจึงให้รุ่นอ่านซ้ำ (OCR_STRONG_MODEL) อ่านอีกครั้ง
- *   OLLAMA_FREE_API_KEY (บัญชีฟรี) → รอบแรกของรุ่น Ollama ใช้บัญชีฟรี · ใช้ไม่ได้ = พักบัญชีฟรี (pauseFree) บัญชีเสียเงินอ่านแทน
- *   แม่หวยเลือกเองได้ที่หน้าแม่หวย (dealers.ocrModel / ocrStrongModel) — อ่านทุกรูปใหม่ ไม่ต้องรีสตาร์ตบอท
- *   อ่านพร้อมกันได้หลายรูป (OCR_CONCURRENCY ค่าเริ่มต้น 4) เพราะรอเครือข่าย ไม่ได้ใช้ CPU เครื่องนี้
- *   AI อ่านรูปไหนไม่ได้ (ปฏิเสธ/รูปเสีย) → รูปนั้นอ่านไม่ได้ ให้คนดูรูปแล้วพิมพ์เองในโพยรอตรวจ
- *   ผู้ให้บริการใช้ไม่ได้ทั้งระบบ (เครดิตหมด / key ผิด) → พักเฉพาะผู้ให้บริการนั้น (ดู PAUSE_MS)
- *     ระหว่างพัก รุ่นอ่านซ้ำของอีกผู้ให้บริการอ่านแทน · ไม่มีรุ่นให้อ่าน = รูปค้างเป็น PENDING รอในคิว
- *     ครบเวลาแล้วลองใหม่เอง — เติมเครดิตแล้วไม่ต้องรีสตาร์ตบอท
- *   ล่ม / rate limit ชั่วคราว → ลองใหม่เป็นระยะ ไม่ตัดสินว่าอ่านไม่ได้ทันที
- * บอทรีสตาร์ต → รูปที่ยังไม่ได้อ่าน (ocrStatus = PENDING) กลับเข้าคิวเอง (resumeOcr)
- *
- * กลุ่มที่ตั้งไม่ให้อ่านรูป (whatsapp_groups.readImages = false) ไม่เข้าคิวนี้ — รูปถูกเก็บเป็น SKIPPED รอคนตรวจ
- *
- * อ่านโพยรอตรวจใหม่จากหน้าโพย (requestImageReread) → รูปกลับเป็น PENDING พร้อม ocrEngine = AI
- *   บอทดึงคำสั่งเข้าคิวทุก REQUEST_POLL_MS · คนสั่งเอง = ใช้รุ่นแม่นเลย
+ * อ่านรูปด้วย AI (Claude และ/หรือ Ollama Cloud):
+ *   - บัญชี AI จัดการได้หลายบัญชีในตาราง ai_accounts (หน้า /ai-accounts) — เรียงตาม priority
+ *   - ถ้าผู้ให้บริการไหนยังไม่มีบัญชีในตาราง จะใช้ค่าจาก env (ANTHROPIC_API_KEY / OLLAMA_API_KEY / OLLAMA_FREE_API_KEY) แทนให้อัตโนมัติ
+ *   - แม่หวยเลือกรุ่นหลัก + บัญชีหลัก และรุ่นอ่านซ้ำ + บัญชีอ่านซ้ำเองได้ที่หน้าแม่หวย — มีผลกับรูปถัดไปทันที ไม่ต้องรีสตาร์ตบอท
+ *   - ถ้าบัญชีที่ใช้อยู่เครดิตหมด / key ใช้ไม่ได้ (402 / billing / quota) → พักบัญชีนั้น (30 นาที + บันทึกสถานะลงตาราง)
+ *     แล้วสลับไปใช้บัญชีอื่นของผู้ให้บริการเดียวกันที่ยังใช้ได้ตามลำดับ priority อัตโนมัติทันทีในรูปเดียวกัน
+ *   - ถ้าทุกบัญชีของผู้ให้บริการหลักถูกพักอยู่ → ให้รุ่นอ่านซ้ำของอีกผู้ให้บริการอ่านแทน · ไม่เหลือรุ่นเลย = ค้าง PENDING รอพักเสร็จ
+ *   - รีเซ็ตสถานะบัญชีจากหน้า /ai-accounts หลังเติมเครดิตแล้ว → บอทกลับมาใช้บัญชีนั้นทันทีในรอบถัดไป
  */
 import Anthropic from "@anthropic-ai/sdk";
 
 import { prisma } from "@/lib/prisma";
-import { AI_PROVIDER_LABELS, providerOf, resolveOcrModels, type AiProvider, type OcrModels } from "@/lottery/ai-models";
+import {
+  AI_PROVIDER_LABELS,
+  dbProviderToAi,
+  providerOf,
+  resolveOcrModels,
+  type AiProvider,
+  type OcrModels,
+} from "@/lottery/ai-models";
 import {
   AI_MODEL,
   AI_STRONG_MODEL,
   aiFailure,
-  failureProvider,
   readSlipImage,
   unusableModel,
-  type AiClients,
+  type AiAccountClient,
   type AiFailure,
   type AiRead,
 } from "@/lottery/image-ai";
@@ -41,26 +38,52 @@ import { readTicketImage } from "@/lottery/image-store";
 import { applyOcr } from "@/lottery/ingest";
 import { createOllamaClient } from "@/lottery/ollama";
 
-const ollamaOf = (key: string | undefined) => (key ? createOllamaClient(key, process.env.OLLAMA_HOST || undefined) : null);
-// ใส่แค่ key ฟรี = ใช้บัญชีฟรีเป็นบัญชีหลัก (ไม่มีบัญชีเสียเงินให้สลับไป)
-const ollamaPaid = ollamaOf(process.env.OLLAMA_API_KEY);
-const ollamaFree = ollamaOf(process.env.OLLAMA_FREE_API_KEY);
-const clients: AiClients = {
-  claude: process.env.ANTHROPIC_API_KEY ? new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY }) : null,
-  ollama: ollamaPaid ?? ollamaFree,
-  ollamaFree: ollamaPaid ? ollamaFree : null,
-};
-/** บัญชีฟรีของ Ollama ใช้ไม่ได้ → กลับไปลองบัญชีฟรีเวลานี้ (ระหว่างนั้นบัญชีเสียเงินอ่านทุกรูป) */
-let freePausedUntil = 0;
+const ENV_CLAUDE_ID = "env:claude";
+const ENV_OLLAMA_ID = "env:ollama";
+const ENV_OLLAMA_FREE_ID = "env:ollama-free";
+
+const ollamaOf = (key: string | undefined, host?: string | null) =>
+  key ? createOllamaClient(key, host || process.env.OLLAMA_HOST || undefined) : null;
+
+/** บัญชีสำรองจาก env — ใช้เฉพาะผู้ให้บริการที่ยังไม่มีบัญชีที่เปิดใช้งานในตาราง ai_accounts */
+function buildEnvAccounts(): AiAccountClient[] {
+  const list: AiAccountClient[] = [];
+  if (process.env.ANTHROPIC_API_KEY) {
+    list.push({
+      id: ENV_CLAUDE_ID,
+      name: "Claude (env)",
+      provider: "claude",
+      claude: new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY }),
+    });
+  }
+  const ollamaFree = ollamaOf(process.env.OLLAMA_FREE_API_KEY);
+  const ollamaPaid = ollamaOf(process.env.OLLAMA_API_KEY);
+  if (ollamaFree) {
+    list.push({ id: ENV_OLLAMA_FREE_ID, name: "Ollama Free (env)", provider: "ollama", ollama: ollamaFree, free: true });
+  }
+  if (ollamaPaid) {
+    list.push({ id: ENV_OLLAMA_ID, name: "Ollama (env)", provider: "ollama", ollama: ollamaPaid });
+  }
+  return list;
+}
+
+const envAccounts = buildEnvAccounts();
+/** cache SDK client ของบัญชีในตาราง ตาม id + apiKey + host (แก้ key/host แล้วสร้างใหม่ทันที) */
+const dbClientCache = new Map<string, { fingerprint: string; client: AiAccountClient }>();
+/** จำค่า pausedUntil ล่าสุดจากตาราง — ถ้าผู้ดูแลกดรีเซ็ตเป็น null จะล้างสถานะพักในหน่วยความจำด้วย */
+const lastDbPaused = new Map<string, number | null>();
+
 /** จำนวนรูปที่อ่านพร้อมกัน */
 const CONCURRENCY = Math.max(1, Number(process.env.OCR_CONCURRENCY) || 4);
 const AUTO = AI_STRONG_MODEL && AI_STRONG_MODEL !== AI_MODEL ? `${AI_MODEL} → ${AI_STRONG_MODEL}` : AI_MODEL;
-/** ผู้ให้บริการใช้ไม่ได้ทั้งระบบ → พักไว้เท่านี้ก่อนลองใหม่ (เครดิตหมด/key ผิดต้องรอคนแก้ จึงพักนานกว่า) */
+/** บัญชีใช้ไม่ได้ → พักไว้เท่านี้ก่อนลองใหม่ (เครดิตหมด/key ผิดต้องรอคนแก้ จึงพักนานกว่า) */
 const PAUSE_MS: Record<Exclude<AiFailure, "image">, number> = { account: 30 * 60 * 1000, outage: 2 * 60 * 1000 };
+/** cache รายการบัญชีจากฐานข้อมูลสั้น ๆ — ไม่ยิง query ซ้ำเมื่อรูปเข้าพร้อมกันหลายใบ แต่ยังรับค่าใหม่จากหน้าเว็บภายในไม่กี่วินาที */
+const ACCOUNTS_TTL_MS = 5_000;
 
 /** AI ติดต่อไม่ได้ชั่วคราว → รอเท่านี้แล้วลองใหม่ */
 const RETRY_MS = 30_000;
-/** ลองครบเท่านี้แล้วยังไม่ได้ → อ่านไม่ได้ ให้คนดูรูปแล้วพิมพ์เอง (ราว 10 นาที) — ไม่นับรอบที่พักผู้ให้บริการไว้เพราะเครดิตหมด */
+/** ลองครบเท่านี้แล้วยังไม่ได้ → อ่านไม่ได้ ให้คนดูรูปแล้วพิมพ์เอง (ราว 10 นาที) — ไม่นับรอบที่พักบัญชีไว้เพราะเครดิตหมด */
 const MAX_ATTEMPTS = 20;
 /** ดึงคำสั่งอ่านรูปใหม่จากหน้าโพยทุกเท่านี้ (คิวรูปอยู่ในบอท เว็บสั่งผ่านตารางได้อย่างเดียว) */
 const REQUEST_POLL_MS = 5_000;
@@ -73,62 +96,176 @@ const reading = new Set<string>();
 const attempts = new Map<string, number>();
 /** รูปที่รอลองใหม่ — ยังเป็น PENDING ในตาราง แต่ตั้งเวลาเข้าคิวไว้แล้ว */
 const retrying = new Set<string>();
-/** เวลาที่จะกลับไปลองผู้ให้บริการแต่ละราย (0 = ใช้ได้) */
-const pausedUntil: Record<AiProvider, number> = { claude: 0, ollama: 0 };
-/** รุ่นที่ใช้ไม่ได้เฉพาะรุ่น (ไม่อยู่ในแผน / ชื่อผิด) → เวลาที่จะกลับไปลอง — รุ่นอื่นของผู้ให้บริการเดียวกันยังใช้ได้ */
-const modelPausedUntil = new Map<string, number>();
+/** เวลาที่จะกลับไปลองแต่ละบัญชี (accountId → timestamp) */
+const accountPausedUntil = new Map<string, number>();
+/** รุ่นที่ใช้ไม่ได้เฉพาะรุ่นในบัญชีนั้น (`${accountId}:${model}` → timestamp) — รุ่นอื่นในบัญชีนี้และบัญชีอื่นยังใช้ได้ */
+const accountModelPausedUntil = new Map<string, number>();
+let accountsCache: { until: number; list: AiAccountClient[] } | null = null;
 let log: Log = console.log;
 
 /** ความผิดพลาดที่ลองใหม่ไปก็ไม่หาย (รูปเสีย/AI ปฏิเสธ/ไม่ได้ตั้ง key) — ต่างจากผู้ให้บริการล่มชั่วคราว */
 class BadImageError extends Error {}
-/** ผู้ให้บริการที่ต้องใช้ถูกพักอยู่ (เครดิตหมด/key ผิด) — รูปรอจนพักเสร็จ ไม่นับเป็นรอบที่ลองแล้ว */
+/** บัญชีที่ต้องใช้ถูกพักอยู่ทั้งหมด (เครดิตหมด/key ผิด) — รูปรอจนพักเสร็จ ไม่นับเป็นรอบที่ลองแล้ว */
 class PausedError extends Error {}
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
-const pauseEnd = (model: string) => Math.max(pausedUntil[providerOf(model)], modelPausedUntil.get(model) ?? 0);
-const isPaused = (model: string) => Date.now() < pauseEnd(model);
+const modelKey = (accountId: string, model: string) => `${accountId}:${model}`;
+const accountPauseEnd = (accountId: string, model: string) =>
+  Math.max(accountPausedUntil.get(accountId) ?? 0, accountModelPausedUntil.get(modelKey(accountId, model)) ?? 0);
+const isAccountUsable = (account: AiAccountClient, model: string, now = Date.now()) =>
+  now >= accountPauseEnd(account.id, model);
 
-/** ชื่อตัวอ่านใน log — รุ่นที่อ่านจริง และรุ่นแรกที่อ่านไม่ผ่าน (ถ้ามี) */
-const readerOf = (read: AiRead) =>
-  read.escalated
-    ? `AI (${read.escalated.model} อ่านไม่ผ่าน: ${read.escalated.reason} → ${read.model})`
-    : `AI (${read.model}${read.free ? " บัญชีฟรี" : ""})`;
+/** ชื่อตัวอ่านใน log — รุ่น + ชื่อบัญชีที่อ่านจริง และรุ่นแรกที่อ่านไม่ผ่าน (ถ้ามี) */
+const readerOf = (read: AiRead) => {
+  const format = (model: string, account?: string, free?: boolean) =>
+    account ? `${model} · ${account}` : `${model}${free ? " บัญชีฟรี" : ""}`;
+  return read.escalated
+    ? `AI (${format(read.escalated.model, read.escalated.account)} อ่านไม่ผ่าน: ${read.escalated.reason} → ${format(read.model, read.account)})`
+    : `AI (${format(read.model, read.account, read.free)})`;
+};
 
-function pauseModel(model: string, message: string) {
-  const wasPaused = Date.now() < (modelPausedUntil.get(model) ?? 0);
-  modelPausedUntil.set(model, Date.now() + PAUSE_MS.account);
-  if (wasPaused) return;
-  console.warn(`[OCR] ! รุ่น ${model} ใช้ไม่ได้ (${message}) — พักรุ่นนี้ ${PAUSE_MS.account / 60_000} นาที (รุ่นอื่นใช้ได้ตามปกติ)`);
+function toDbClient(row: {
+  id: string;
+  name: string;
+  provider: "CLAUDE" | "OLLAMA";
+  apiKey: string;
+  host: string | null;
+}): AiAccountClient {
+  const fingerprint = `${row.name}\0${row.provider}\0${row.apiKey}\0${row.host ?? ""}`;
+  const cached = dbClientCache.get(row.id);
+  if (cached && cached.fingerprint === fingerprint) return cached.client;
+  const provider = dbProviderToAi(row.provider);
+  const client: AiAccountClient =
+    provider === "claude"
+      ? { id: row.id, name: row.name, provider, claude: new Anthropic({ apiKey: row.apiKey }) }
+      : { id: row.id, name: row.name, provider, ollama: createOllamaClient(row.apiKey, row.host || process.env.OLLAMA_HOST || undefined) };
+  dbClientCache.set(row.id, { fingerprint, client });
+  return client;
 }
 
-function pauseProvider(provider: AiProvider, failure: Exclude<AiFailure, "image">, message: string) {
-  const wasPaused = Date.now() < pausedUntil[provider];
-  pausedUntil[provider] = Date.now() + PAUSE_MS[failure];
-  if (wasPaused) return;
-  const name = AI_PROVIDER_LABELS[provider];
-  const why = failure === "account" ? "เครดิตหมดหรือ key ใช้ไม่ได้" : "ติดต่อไม่ได้";
-  console.warn(`[OCR] ! ${name} ${why} (${message}) — พัก ${name} ${PAUSE_MS[failure] / 60_000} นาที`);
+/** โหลดบัญชี AI ที่เปิดใช้งานทั้งหมด (จากฐานข้อมูล + env สำรองสำหรับผู้ให้บริการที่ยังไม่ได้ตั้งในฐานข้อมูล) */
+async function loadAccounts(): Promise<AiAccountClient[]> {
+  const now = Date.now();
+  if (accountsCache && now < accountsCache.until) return accountsCache.list;
+
+  let rows: Array<{
+    id: string;
+    name: string;
+    provider: "CLAUDE" | "OLLAMA";
+    apiKey: string;
+    host: string | null;
+    pausedUntil: Date | null;
+  }> = [];
+  try {
+    rows = await prisma.aiAccount.findMany({
+      where: { enabled: true },
+      orderBy: [{ priority: "asc" }, { createdAt: "asc" }],
+      select: { id: true, name: true, provider: true, apiKey: true, host: true, pausedUntil: true },
+    });
+  } catch (error) {
+    // ฐานข้อมูลยังไม่ได้ migrate ตาราง ai_accounts → ใช้บัญชีจาก env ไปก่อน
+    console.warn(`[OCR] โหลดบัญชี AI จากฐานข้อมูลไม่ได้ (${messageOf(error)}) — ใช้ค่าจาก env แทน`);
+    accountsCache = { until: now + ACCOUNTS_TTL_MS, list: envAccounts };
+    return envAccounts;
+  }
+
+  const dbAccounts: AiAccountClient[] = [];
+  const providersInDb = new Set<AiProvider>();
+  for (const row of rows) {
+    const client = toDbClient(row);
+    dbAccounts.push(client);
+    providersInDb.add(client.provider);
+
+    const dbUntil = row.pausedUntil ? row.pausedUntil.getTime() : null;
+    const prevUntil = lastDbPaused.get(row.id);
+    if (dbUntil === null && prevUntil) {
+      // ผู้ดูแลกดรีเซ็ตสถานะจากหน้าเว็บแล้ว → ปลดพักในหน่วยความจำทันที
+      accountPausedUntil.delete(row.id);
+      for (const key of accountModelPausedUntil.keys()) {
+        if (key.startsWith(`${row.id}:`)) accountModelPausedUntil.delete(key);
+      }
+    } else if (dbUntil && dbUntil > (accountPausedUntil.get(row.id) ?? 0)) {
+      accountPausedUntil.set(row.id, dbUntil);
+    }
+    lastDbPaused.set(row.id, dbUntil);
+  }
+
+  const combined = [...dbAccounts, ...envAccounts.filter((acc) => !providersInDb.has(acc.provider))];
+  accountsCache = { until: now + ACCOUNTS_TTL_MS, list: combined };
+  return combined;
 }
 
-/** บัญชีฟรีของ Ollama โควตาหมด / ติด rate limit / ล่ม → พักบัญชีฟรี บัญชีเสียเงินอ่านแทน */
-function pauseFree(error: unknown) {
-  const failure = aiFailure(error) === "account" ? "account" : "outage";
-  const wasPaused = Date.now() < freePausedUntil;
-  freePausedUntil = Date.now() + PAUSE_MS[failure];
-  if (wasPaused) return;
-  console.warn(
-    `[OCR] ! บัญชีฟรีของ Ollama ใช้ไม่ได้ (${messageOf(error)}) — ใช้บัญชีเสียเงินแทน ${PAUSE_MS[failure] / 60_000} นาที`,
+/** บันทึกการพักบัญชีเมื่อเครดิตหมด / key ใช้ไม่ได้ / ล่มชั่วคราว (และอัปเดตสถานะในฐานข้อมูลเพื่อให้หน้าเว็บเห็น) */
+function pauseAccount(account: AiAccountClient, error: unknown, failure: Exclude<AiFailure, "image">) {
+  const message = messageOf(error);
+  const badModel = failure === "account" ? unusableModel(error) : null;
+  if (badModel) {
+    const key = modelKey(account.id, badModel);
+    const wasPaused = Date.now() < (accountModelPausedUntil.get(key) ?? 0);
+    accountModelPausedUntil.set(key, Date.now() + PAUSE_MS.account);
+    if (!wasPaused) {
+      console.warn(
+        `[OCR] ! รุ่น ${badModel} ใช้ไม่ได้กับบัญชี ${account.name} (${message}) — พักรุ่นนี้ในบัญชีนี้ ${PAUSE_MS.account / 60_000} นาที (บัญชีอื่น/รุ่นอื่นยังใช้ได้)`,
+      );
+    }
+    return;
+  }
+
+  const until = Date.now() + PAUSE_MS[failure];
+  const wasPaused = Date.now() < (accountPausedUntil.get(account.id) ?? 0);
+  accountPausedUntil.set(account.id, until);
+  if (!wasPaused) {
+    const why = failure === "account" ? "เครดิตหมดหรือ key ใช้ไม่ได้" : "ติดต่อไม่ได้ชั่วคราว";
+    console.warn(`[OCR] ! บัญชี ${account.name} ${why} (${message}) — พัก ${PAUSE_MS[failure] / 60_000} นาที (สลับไปบัญชีอื่นที่มีเครดิตอัตโนมัติ)`);
+  }
+
+  if (failure === "account" && !account.id.startsWith("env:")) {
+    lastDbPaused.set(account.id, until);
+    void prisma.aiAccount
+      .update({
+        where: { id: account.id },
+        data: { pausedUntil: new Date(until), lastError: message.slice(0, 500) },
+      })
+      .catch((dbErr) => console.error(`[OCR] บันทึกสถานะบัญชี ${account.name} ไม่สำเร็จ`, dbErr));
+  }
+}
+
+/** กรองบัญชีที่ยังพร้อมใช้งานสำหรับรุ่นนี้ (ไม่ถูกพัก) */
+function readyAccountsFor(accounts: readonly AiAccountClient[], model: string, now = Date.now()) {
+  const provider = providerOf(model);
+  return accounts.filter((account) => account.provider === provider && isAccountUsable(account, model, now));
+}
+
+/** ตัดรุ่นที่ไม่มีบัญชีพร้อมใช้ออก — รุ่นหลักหมดเครดิตทุกบัญชี = รุ่นอ่านซ้ำ (ถ้าอีกผู้ให้บริการยังใช้ได้) อ่านแทน · ไม่เหลือเลย = null */
+function usableModels(models: OcrModels, accounts: readonly AiAccountClient[]): OcrModels | null {
+  const now = Date.now();
+  const mainReady = readyAccountsFor(accounts, models.model, now).length > 0;
+  const hasStrong = Boolean(
+    models.strongModel &&
+      (models.strongModel !== models.model || (models.strongAccountId ?? null) !== (models.accountId ?? null)),
   );
+  const strongReady = hasStrong && readyAccountsFor(accounts, models.strongModel, now).length > 0;
+
+  if (mainReady) {
+    return {
+      model: models.model,
+      strongModel: strongReady ? models.strongModel : "",
+      accountId: models.accountId,
+      strongAccountId: strongReady ? models.strongAccountId : null,
+    };
+  }
+  if (strongReady) {
+    return {
+      model: models.strongModel,
+      strongModel: "",
+      accountId: models.strongAccountId,
+      strongAccountId: null,
+    };
+  }
+  return null;
 }
 
-/** ตัดรุ่นของผู้ให้บริการที่พักอยู่ออก — รุ่นหลักถูกพัก = รุ่นอ่านซ้ำอ่านแทน · ไม่เหลือรุ่น = null */
-function usableModels({ model, strongModel }: OcrModels): OcrModels | null {
-  const strong = strongModel && strongModel !== model && !isPaused(strongModel) ? strongModel : "";
-  if (!isPaused(model)) return { model, strongModel: strong };
-  return strong ? { model: strong, strongModel: "" } : null;
-}
-
-/** อ่านรูปด้วย AI — strong = คนสั่งอ่านใหม่จากหน้าโพย (ใช้รุ่นอ่านซ้ำเลย) · models = รุ่นที่แม่หวยเลือก · onModel = เรียกก่อนเริ่มอ่านด้วยแต่ละรุ่น */
+/** อ่านรูปด้วย AI — strong = คนสั่งอ่านใหม่จากหน้าโพย (ใช้รุ่นอ่านซ้ำเลย) · models = รุ่นและบัญชีที่แม่หวยเลือก */
 async function readWithAi(
   data: Uint8Array,
   mimeType: string,
@@ -136,29 +273,52 @@ async function readWithAi(
   models: OcrModels,
   onModel: (model: string) => Promise<void>,
 ): Promise<AiRead> {
-  if (!clients.claude && !clients.ollama) throw new BadImageError("ANTHROPIC_API_KEY / OLLAMA_API_KEY is not set");
-  const usable = usableModels(models);
-  if (!usable) throw new PausedError(`AI paused (${models.model})`);
+  const allAccounts = await loadAccounts();
+  if (allAccounts.length === 0) throw new BadImageError("ANTHROPIC_API_KEY / OLLAMA_API_KEY is not set");
+
+  const neededProviders = new Set<AiProvider>([providerOf(models.model)]);
+  if (models.strongModel) neededProviders.add(providerOf(models.strongModel));
+  const hasAnyKeyForModels = allAccounts.some((account) => neededProviders.has(account.provider));
+  if (!hasAnyKeyForModels) throw new BadImageError(`No active API key configured for ${models.model}`);
+
+  const usable = usableModels(models, allAccounts);
+  if (!usable) throw new PausedError(`All AI accounts paused (${models.model})`);
+
+  const now = Date.now();
+  // ส่งเฉพาะบัญชีที่ยังไม่ถูกพักสำหรับรุ่นหลักหรือรุ่นอ่านซ้ำ
+  const activeAccounts = allAccounts.filter(
+    (account) =>
+      (account.provider === providerOf(usable.model) && isAccountUsable(account, usable.model, now)) ||
+      (usable.strongModel && account.provider === providerOf(usable.strongModel) && isAccountUsable(account, usable.strongModel, now)),
+  );
+
   try {
-    const active = Date.now() < freePausedUntil ? { ...clients, ollamaFree: null } : clients;
-    return await readSlipImage(active, data, mimeType, { strong, onModel, onFreeFailure: pauseFree, models: usable });
+    return await readSlipImage({ accounts: activeAccounts }, data, mimeType, {
+      strong,
+      onModel: (model) => onModel(model),
+      onAccountFailure: (account, error, failure) => pauseAccount(account, error, failure),
+      models: usable,
+    });
   } catch (error) {
     const failure = aiFailure(error);
-    const provider = failureProvider(error);
-    if (failure === "image" || !provider) throw new BadImageError(`AI: ${messageOf(error)}`);
-    if (failure === "account") {
-      const model = unusableModel(error);
-      if (model) pauseModel(model, messageOf(error));
-      else pauseProvider(provider, failure, messageOf(error));
-      throw new PausedError(messageOf(error));
-    }
+    if (failure === "image") throw new BadImageError(`AI: ${messageOf(error)}`);
+    if (failure === "account") throw new PausedError(messageOf(error));
     throw error;
   }
 }
 
-/** รูปที่ติดพัก — รอจนผู้ให้บริการรายแรกที่ใช้ได้พักเสร็จ */
-function pauseDelay(models: OcrModels) {
-  const ends = [models.model, models.strongModel].filter(Boolean).map(pauseEnd);
+/** รูปที่ติดพัก — รอจนบัญชีแรกที่ใช้ได้กับรุ่นใดรุ่นหนึ่งพักเสร็จ */
+async function pauseDelay(models: OcrModels) {
+  const accounts = await loadAccounts();
+  const candidates = [models.model, models.strongModel].filter(Boolean);
+  const ends: number[] = [];
+  for (const model of candidates) {
+    const provider = providerOf(model);
+    for (const account of accounts) {
+      if (account.provider === provider) ends.push(accountPauseEnd(account.id, model));
+    }
+  }
+  if (ends.length === 0) return RETRY_MS;
   return Math.max(RETRY_MS, Math.min(...ends) - Date.now());
 }
 
@@ -188,7 +348,22 @@ async function ocrTicketImage(ticketId: string) {
       mimeType: true,
       ocrStatus: true,
       ocrEngine: true,
-      ticket: { select: { draw: { select: { dealer: { select: { ocrModel: true, ocrStrongModel: true } } } } } },
+      ticket: {
+        select: {
+          draw: {
+            select: {
+              dealer: {
+                select: {
+                  ocrModel: true,
+                  ocrStrongModel: true,
+                  ocrAccountId: true,
+                  ocrStrongAccountId: true,
+                },
+              },
+            },
+          },
+        },
+      },
     },
   });
   if (!image || image.ocrStatus !== "PENDING") return;
@@ -209,7 +384,7 @@ async function ocrTicketImage(ticketId: string) {
       `[OCR] ${readerOf(read)} อ่านรูปของโพย ${ticketId} แล้ว ${lines} บรรทัด (${((Date.now() - started) / 1000).toFixed(1)} วินาที) — ${result.action}`,
     );
   } catch (error) {
-    if (error instanceof PausedError) return retryLater(ticketId, pauseDelay(models));
+    if (error instanceof PausedError) return retryLater(ticketId, await pauseDelay(models));
 
     const message = messageOf(error);
     const tried = (attempts.get(ticketId) ?? 0) + 1;
@@ -248,18 +423,20 @@ export function enqueueOcr(ticketId: string) {
 /** ตอนบอทเริ่ม: รูปที่เก็บไว้แต่ยังไม่ได้อ่าน (บอทปิดไประหว่างรอคิว) กลับเข้าคิวตามลำดับเวลาที่ส่ง */
 export async function resumeOcr(logger: Log) {
   log = logger;
-  const pending = await prisma.ticketImage.findMany({
-    where: { ocrStatus: "PENDING" },
-    orderBy: { createdAt: "asc" },
-    select: { ticketId: true },
-  });
-  const ready = (Object.keys(AI_PROVIDER_LABELS) as AiProvider[]).filter((provider) => clients[provider]);
-  if (ready.length > 0) {
-    const names = ready.map((provider) => AI_PROVIDER_LABELS[provider]).join(" + ");
-    log(`[OCR] อ่านรูปด้วย ${names} (ค่าเริ่มต้น ${AUTO}) พร้อมกัน ${CONCURRENCY} รูป`);
-    if (clients.ollamaFree) log("[OCR] Ollama: บัญชีฟรีอ่านรอบแรก · อ่านซ้ำ / บัญชีฟรีใช้ไม่ได้ → บัญชีเสียเงิน");
+  const [pending, accounts] = await Promise.all([
+    prisma.ticketImage.findMany({
+      where: { ocrStatus: "PENDING" },
+      orderBy: { createdAt: "asc" },
+      select: { ticketId: true },
+    }),
+    loadAccounts(),
+  ]);
+  const providers = [...new Set(accounts.map((account) => account.provider))];
+  if (providers.length > 0) {
+    const names = providers.map((provider) => AI_PROVIDER_LABELS[provider]).join(" + ");
+    log(`[OCR] อ่านรูปด้วย ${names} (${accounts.length} บัญชี · ค่าเริ่มต้น ${AUTO}) พร้อมกัน ${CONCURRENCY} รูป`);
   } else {
-    console.warn("[OCR] ! ไม่ได้ตั้ง ANTHROPIC_API_KEY หรือ OLLAMA_API_KEY — อ่านรูปโพยไม่ได้ รูปที่เข้าคิวต้องให้คนตรวจเอง");
+    console.warn("[OCR] ! ยังไม่มีบัญชี AI ที่เปิดใช้งาน และไม่ได้ตั้ง ANTHROPIC_API_KEY หรือ OLLAMA_API_KEY — อ่านรูปโพยไม่ได้");
   }
   if (pending.length > 0) log(`[OCR] มีรูปค้างอ่าน ${pending.length} รูป — อ่านต่อ`);
   for (const { ticketId } of pending) enqueueOcr(ticketId);

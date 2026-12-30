@@ -43,9 +43,22 @@ export type AiRead = {
   engine: AiProvider;
   model: string;
   text: string;
-  escalated?: { model: string; reason: string; text: string };
+  escalated?: { model: string; reason: string; text: string; account?: string };
+  /** ชื่อบัญชี AI ที่อ่านจริง (จาก ai_accounts.name หรือ env) */
+  account?: string;
   /** อ่านด้วยบัญชีฟรีของ Ollama (OLLAMA_FREE_API_KEY) */
   free?: true;
+};
+
+/** บัญชี AI หนึ่งบัญชี (จาก ai_accounts หรือ env) */
+export type AiAccountClient = {
+  id: string;
+  name: string;
+  provider: AiProvider;
+  claude?: Anthropic;
+  ollama?: OllamaClient;
+  /** บัญชีฟรี (เช่น OLLAMA_FREE_API_KEY) */
+  free?: boolean;
 };
 
 /** โพยที่ยาวเท่านี้ขึ้นไปและไม่มียอดรวมให้เทียบ → ให้รุ่นแม่นอ่านซ้ำ (ผิดตัวเดียวก็ไม่มีอะไรจับได้) */
@@ -53,8 +66,14 @@ const LONG_SLIP_LINES = 30;
 /**
  * client ของแต่ละผู้ให้บริการ — ไม่ได้ตั้ง key = null (รุ่นของผู้ให้บริการนั้นอ่านไม่ได้)
  * ollamaFree = บัญชีฟรีของ Ollama อ่านรอบแรกก่อนบัญชีเสียเงิน (ollama) · null = ใช้บัญชีเสียเงินอย่างเดียว
+ * accounts = บัญชี AI หลายบัญชีเรียงตามลำดับความสำคัญ — เมื่อส่งมาจะใช้ชุดนี้พร้อมสลับบัญชีอัตโนมัติเมื่อเครดิตหมด
  */
-export type AiClients = { claude?: Anthropic | null; ollama?: OllamaClient | null; ollamaFree?: OllamaClient | null };
+export type AiClients = {
+  claude?: Anthropic | null;
+  ollama?: OllamaClient | null;
+  ollamaFree?: OllamaClient | null;
+  accounts?: readonly AiAccountClient[];
+};
 
 /** ใบใหญ่หลายคอลัมน์มีเกือบร้อยบรรทัด + เวลาคิดของโมเดล — เผื่อไว้ */
 const MAX_TOKENS = 32_000;
@@ -215,13 +234,27 @@ function mediaTypeOf(mimeType: string): MediaType {
   throw new AiImageError(`unsupported image type: ${mimeType}`);
 }
 
+/** เรียงบัญชีของผู้ให้บริการที่ต้องการ: บัญชีที่ระบุขึ้นก่อน แล้วตามด้วยบัญชีอื่นตามลำดับ priority เผื่อสลับอัตโนมัติเมื่อเครดิตหมด */
+export function orderedAccounts(
+  accounts: readonly AiAccountClient[],
+  provider: AiProvider,
+  preferredId?: string | null,
+): AiAccountClient[] {
+  const matching = accounts.filter((account) => account.provider === provider);
+  if (!preferredId) return matching;
+  const preferred = matching.find((account) => account.id === preferredId);
+  if (!preferred) return matching;
+  return [preferred, ...matching.filter((account) => account.id !== preferredId)];
+}
+
 /**
  * อ่านรูปโพย — รุ่นถูกก่อน ไม่ผ่านจึงให้รุ่นแม่นอ่านซ้ำ · strong = ใช้รุ่นแม่นเลย
  * onModel = เรียกก่อนเริ่มอ่านด้วยแต่ละรุ่น (บอทบันทึกไว้ให้หน้าโพยขึ้นว่ากำลังอ่านด้วยรุ่นไหน)
  * รุ่นแม่นติดต่อไม่ได้ชั่วคราว → ใช้ผลของรุ่นแรก (โพยรอคนตรวจตามเดิม) ดีกว่าทิ้งไปอ่านด้วยบริการ OCR
- * models = รุ่นที่แม่หวยเลือก (resolveOcrModels) — ไม่ส่ง = ค่าเริ่มต้นจาก env · สองรุ่นเป็นคนละผู้ให้บริการได้
+ * models = รุ่นและบัญชีที่แม่หวยเลือก (resolveOcrModels) — ไม่ส่ง = ค่าเริ่มต้นจาก env · สองรุ่นเป็นคนละผู้ให้บริการหรือคนละบัญชีได้
  * ส่งรูปต้นฉบับ ไม่ปรับ (ใหญ่เกินจึงย่อ) (image-enhance.ts) — ทั้งสองรุ่นอ่านรูปเดียวกัน
  * onFreeFailure = บัญชีฟรีของ Ollama ใช้ไม่ได้ (บัญชีเสียเงินอ่านแทนแล้ว) — worker พักบัญชีฟรีไว้
+ * onAccountFailure = บัญชีหนึ่งใน clients.accounts เครดิตหมด/ใช้ไม่ได้ (ระบบจะลองบัญชีถัดไปให้อัตโนมัติ) — worker บันทึกและพักบัญชีนั้น
  */
 export async function readSlipImage(
   clients: AiClients,
@@ -231,19 +264,47 @@ export async function readSlipImage(
     strong = false,
     onModel,
     onFreeFailure,
+    onAccountFailure,
     models = { model: AI_MODEL, strongModel: AI_STRONG_MODEL },
   }: {
     strong?: boolean;
-    onModel?: (model: string) => unknown;
+    onModel?: (model: string, account?: AiAccountClient) => unknown;
     onFreeFailure?: (error: OllamaError) => unknown;
+    onAccountFailure?: (account: AiAccountClient, error: unknown, failure: Exclude<AiFailure, "image">) => unknown;
     models?: OcrModels;
   } = {},
 ): Promise<AiRead> {
   mediaTypeOf(mimeType);
   const enhanced = await enhanceSlipImage(data, mimeType);
   const image = { mediaType: mediaTypeOf(enhanced.mimeType), data: Buffer.from(enhanced.data).toString("base64") };
-  // first = รอบแรกที่คนไม่ได้สั่งอ่านใหม่ → บัญชีฟรีอ่านก่อนได้
-  const read = async (model: string, first = false) => {
+
+  const readMultiAccount = async (model: string, preferredAccountId: string | null | undefined): Promise<AiRead> => {
+    const provider = providerOf(model);
+    const candidates = orderedAccounts(clients.accounts!, provider, preferredAccountId);
+    if (candidates.length === 0) {
+      const envName = provider === "ollama" ? "OLLAMA_API_KEY" : "ANTHROPIC_API_KEY";
+      throw new AiImageError(`${envName} is not set (model ${model})`);
+    }
+    let lastError: unknown;
+    for (const account of candidates) {
+      await onModel?.(model, account);
+      try {
+        const result = await readWithAccount(account, model, image);
+        return { ...result, account: account.name, ...(account.free ? { free: true as const } : {}) };
+      } catch (error) {
+        const failure = aiFailure(error);
+        // รูปนี้เองมีปัญหา (ยาวเกิน / รูปเสีย / ปฏิเสธ) → เปลี่ยนบัญชีก็อ่านไม่ได้เหมือนกัน
+        if (failure === "image") throw error;
+        lastError = error;
+        await onAccountFailure?.(account, error, failure);
+      }
+    }
+    throw lastError;
+  };
+
+  // first = รอบแรกที่คนไม่ได้สั่งอ่านใหม่ → บัญชีฟรีอ่านก่อนได้ (กรณีใช้แบบ legacy clients)
+  const read = async (model: string, preferredAccountId: string | null | undefined, first = false) => {
+    if (clients.accounts) return readMultiAccount(model, preferredAccountId);
     await onModel?.(model);
     if (!first || !clients.ollamaFree || providerOf(model) !== "ollama") return readWith(clients, model, image);
     try {
@@ -255,25 +316,41 @@ export async function readSlipImage(
       return readWith(clients, model, image);
     }
   };
-  const { model } = models;
-  const strongModel = models.strongModel && models.strongModel !== model ? models.strongModel : null;
-  if (!strongModel) return read(model, !strong);
-  if (strong) return read(strongModel);
+
+  const { model, accountId, strongAccountId } = models;
+  const hasStrong = Boolean(
+    models.strongModel && (models.strongModel !== model || (strongAccountId ?? null) !== (accountId ?? null)),
+  );
+  const strongModel = hasStrong ? models.strongModel : null;
+
+  if (!strongModel) return read(model, accountId, !strong);
+  if (strong) return read(strongModel, strongAccountId);
 
   let first: AiRead;
   try {
-    first = await read(model, true);
+    first = await read(model, accountId, true);
   } catch (error) {
     // ปฏิเสธ / ข้อความยาวเกิน → รุ่นแม่นลองอีกที
     if (!(error instanceof AiImageError)) throw error;
-    return { ...(await read(strongModel)), escalated: { model, reason: error.message, text: "" } };
+    return {
+      ...(await read(strongModel, strongAccountId)),
+      escalated: { model, reason: error.message, text: "" },
+    };
   }
 
   const reason = escalationReason(first.text);
   if (!reason) return first;
   try {
-    const second = await read(strongModel);
-    return { ...second, escalated: { model: first.model, reason, text: first.text } };
+    const second = await read(strongModel, strongAccountId);
+    return {
+      ...second,
+      escalated: {
+        model: first.model,
+        reason,
+        text: first.text,
+        ...(first.account ? { account: first.account } : {}),
+      },
+    };
   } catch (error) {
     if (aiFailure(error) === "account") throw error;
     return first;
@@ -281,6 +358,15 @@ export async function readSlipImage(
 }
 
 type SlipImage = { mediaType: MediaType; data: string };
+
+async function readWithAccount(account: AiAccountClient, model: string, image: SlipImage): Promise<AiRead> {
+  if (account.provider === "ollama") {
+    if (!account.ollama) throw new AiImageError(`OLLAMA_API_KEY is not set (model ${model})`);
+    return readWithOllama(account.ollama, model, image);
+  }
+  if (!account.claude) throw new AiImageError(`ANTHROPIC_API_KEY is not set (model ${model})`);
+  return readWithClaude(account.claude, model, image);
+}
 
 async function readWith(clients: AiClients, model: string, image: SlipImage): Promise<AiRead> {
   if (providerOf(model) === "ollama") {

@@ -40,11 +40,13 @@ import { useI18n } from "@/i18n/client";
 import {
   AI_PROVIDER_LABELS,
   AI_PROVIDERS,
+  OCR_ACCOUNT_AUTO,
   OCR_MODEL_AUTO,
   OCR_MODELS,
   OCR_REREAD_NONE,
   ocrModelLabel,
   providerOf,
+  type AiAccountOption,
   type AiProvider,
   type OcrModels,
 } from "@/lottery/ai-models";
@@ -62,10 +64,19 @@ type DealerDialogProps = {
   ollamaModels: string[];
   /** รุ่น Ollama ไหนใช้ได้กับแผนของ key ตอนนี้ (ไม่มี = ยังไม่รู้) */
   ollamaAccess: Record<string, OllamaAccess>;
+  /** บัญชี AI ทั้งหมด (เรียงตาม priority) — ไม่ส่งหรือว่าง = ไม่แสดงช่องเลือกบัญชี */
+  aiAccounts?: AiAccountOption[];
   onSubmit: (values: DealerInput) => void;
 };
 
-const emptyValues: DealerInput = { name: "", note: "", ocrModel: OCR_MODEL_AUTO, ocrStrongModel: OCR_REREAD_NONE };
+const emptyValues: DealerInput = {
+  name: "",
+  note: "",
+  ocrModel: OCR_MODEL_AUTO,
+  ocrAccountId: OCR_ACCOUNT_AUTO,
+  ocrStrongModel: OCR_REREAD_NONE,
+  ocrStrongAccountId: OCR_ACCOUNT_AUTO,
+};
 
 const CLAUDE_MODELS = OCR_MODELS.filter((model) => model.provider === "claude").map((model) => model.id);
 
@@ -105,6 +116,33 @@ function ModelGroups({ models, access }: { models: Record<AiProvider, string[]>;
   ));
 }
 
+function AccountOptions({ accounts }: { accounts: AiAccountOption[] }) {
+  const { t } = useI18n();
+  const now = Date.now();
+  return (
+    <>
+      <SelectItem value={OCR_ACCOUNT_AUTO}>{t("dealers.ocrAccountAuto")}</SelectItem>
+      {accounts.map((account) => {
+        const paused = account.pausedUntil && new Date(account.pausedUntil).getTime() > now;
+        return (
+          <SelectItem key={account.id} value={account.id}>
+            {account.name}
+            {!account.enabled ? (
+              <Badge variant="secondary" className="ms-2 align-middle">
+                {t("dealers.ocrAccountDisabled")}
+              </Badge>
+            ) : paused ? (
+              <Badge variant="destructive" className="ms-2 align-middle">
+                {t("dealers.ocrAccountPaused")}
+              </Badge>
+            ) : null}
+          </SelectItem>
+        );
+      })}
+    </>
+  );
+}
+
 export function DealerDialog({
   open,
   onOpenChange,
@@ -112,6 +150,7 @@ export function DealerDialog({
   ocrDefaults,
   ollamaModels,
   ollamaAccess,
+  aiAccounts = [],
   onSubmit,
 }: DealerDialogProps) {
   const { t } = useI18n();
@@ -126,12 +165,49 @@ export function DealerDialog({
     if (!open) return;
     form.reset(
       dealer
-        ? { name: dealer.name, note: dealer.note ?? "", ocrModel: dealer.ocrModel, ocrStrongModel: dealer.ocrStrongModel }
+        ? {
+            name: dealer.name,
+            note: dealer.note ?? "",
+            ocrModel: dealer.ocrModel,
+            ocrAccountId: dealer.ocrAccountId ?? OCR_ACCOUNT_AUTO,
+            ocrStrongModel: dealer.ocrStrongModel,
+            ocrStrongAccountId: dealer.ocrStrongAccountId ?? OCR_ACCOUNT_AUTO,
+          }
         : emptyValues,
     );
   }, [open, dealer, form]);
 
   const ocrModel = form.watch("ocrModel");
+  const ocrAccountId = form.watch("ocrAccountId") ?? OCR_ACCOUNT_AUTO;
+  const ocrStrongModel = form.watch("ocrStrongModel");
+  const ocrStrongAccountId = form.watch("ocrStrongAccountId") ?? OCR_ACCOUNT_AUTO;
+
+  const mainProvider = ocrModel !== OCR_MODEL_AUTO ? providerOf(ocrModel) : null;
+  const strongProvider =
+    ocrModel !== OCR_MODEL_AUTO && ocrStrongModel !== OCR_REREAD_NONE ? providerOf(ocrStrongModel) : null;
+
+  const mainAccounts = React.useMemo(
+    () => (mainProvider ? aiAccounts.filter((account) => account.provider === mainProvider) : []),
+    [aiAccounts, mainProvider],
+  );
+  const strongAccounts = React.useMemo(
+    () => (strongProvider ? aiAccounts.filter((account) => account.provider === strongProvider) : []),
+    [aiAccounts, strongProvider],
+  );
+
+  // เปลี่ยนรุ่นไปอีกผู้ให้บริการ → ล้างบัญชีที่เลือกไว้ถ้าไม่ตรงผู้ให้บริการใหม่
+  React.useEffect(() => {
+    if (ocrAccountId !== OCR_ACCOUNT_AUTO && !mainAccounts.some((account) => account.id === ocrAccountId)) {
+      form.setValue("ocrAccountId", OCR_ACCOUNT_AUTO);
+    }
+  }, [mainAccounts, ocrAccountId, form]);
+
+  React.useEffect(() => {
+    if (ocrStrongAccountId !== OCR_ACCOUNT_AUTO && !strongAccounts.some((account) => account.id === ocrStrongAccountId)) {
+      form.setValue("ocrStrongAccountId", OCR_ACCOUNT_AUTO);
+    }
+  }, [strongAccounts, ocrStrongAccountId, form]);
+
   // รุ่นที่แม่หวยเลือกไว้แต่หายจากรายการของ Ollama (เลิกให้บริการ / ดึงรายการไม่ได้) — ยังแสดงให้เห็นว่าเลือกอะไรไว้
   const models = React.useMemo(() => {
     const saved = [dealer?.ocrModel, dealer?.ocrStrongModel].filter(
@@ -140,16 +216,34 @@ export function DealerDialog({
     return { claude: CLAUDE_MODELS, ollama: [...new Set([...ollamaModels, ...saved])] };
   }, [dealer, ollamaModels]);
 
+  const hasAccountConfig =
+    aiAccounts.length > 0 ||
+    (dealer?.ocrAccountId != null && dealer.ocrAccountId !== OCR_ACCOUNT_AUTO) ||
+    (dealer?.ocrStrongAccountId != null && dealer.ocrStrongAccountId !== OCR_ACCOUNT_AUTO);
+
+  const handleSubmit = form.handleSubmit((values) => {
+    if (!hasAccountConfig) {
+      onSubmit({
+        name: values.name,
+        note: values.note,
+        ocrModel: values.ocrModel,
+        ocrStrongModel: values.ocrStrongModel,
+      });
+      return;
+    }
+    onSubmit(values);
+  });
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("dealers.editTitle") : t("dealers.addTitle")}</DialogTitle>
           <DialogDescription>{t("dealers.dialogDesc")}</DialogDescription>
         </DialogHeader>
 
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="grid gap-4">
+          <form onSubmit={handleSubmit} className="grid gap-4">
             <FormField
               control={form.control}
               name="name"
@@ -211,6 +305,30 @@ export function DealerDialog({
               )}
             />
 
+            {ocrModel !== OCR_MODEL_AUTO && mainAccounts.length > 0 && (
+              <FormField
+                control={form.control}
+                name="ocrAccountId"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t("dealers.ocrAccount")}</FormLabel>
+                    <Select value={field.value ?? OCR_ACCOUNT_AUTO} onValueChange={field.onChange}>
+                      <FormControl>
+                        <SelectTrigger className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent className={MODEL_MENU}>
+                        <AccountOptions accounts={mainAccounts} />
+                      </SelectContent>
+                    </Select>
+                    <FormDescription>{t("dealers.ocrAccountHint")}</FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
+
             {ocrModel !== OCR_MODEL_AUTO && (
               <FormField
                 control={form.control}
@@ -230,6 +348,29 @@ export function DealerDialog({
                       </SelectContent>
                     </Select>
                     <FormDescription>{t("dealers.ocrStrongModelHint")}</FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
+
+            {ocrModel !== OCR_MODEL_AUTO && ocrStrongModel !== OCR_REREAD_NONE && strongAccounts.length > 0 && (
+              <FormField
+                control={form.control}
+                name="ocrStrongAccountId"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t("dealers.ocrStrongAccount")}</FormLabel>
+                    <Select value={field.value ?? OCR_ACCOUNT_AUTO} onValueChange={field.onChange}>
+                      <FormControl>
+                        <SelectTrigger className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent className={MODEL_MENU}>
+                        <AccountOptions accounts={strongAccounts} />
+                      </SelectContent>
+                    </Select>
                     <FormMessage />
                   </FormItem>
                 )}
