@@ -29,6 +29,7 @@ import {
   AI_STRONG_MODEL,
   aiFailure,
   readSlipImage,
+  retryAfterMsOf,
   unusableModel,
   type AiAccountClient,
   type AiFailure,
@@ -36,6 +37,7 @@ import {
 } from "@/lottery/image-ai";
 import { readTicketImage } from "@/lottery/image-store";
 import { applyOcr } from "@/lottery/ingest";
+import { OcrPool } from "@/lottery/ocr-pool";
 import { createOllamaClient } from "@/lottery/ollama";
 
 const ENV_CLAUDE_ID = "env:claude";
@@ -73,11 +75,12 @@ const dbClientCache = new Map<string, { fingerprint: string; client: AiAccountCl
 /** จำค่า pausedUntil ล่าสุดจากตาราง — ถ้าผู้ดูแลกดรีเซ็ตเป็น null จะล้างสถานะพักในหน่วยความจำด้วย */
 const lastDbPaused = new Map<string, number | null>();
 
-/** จำนวนรูปที่อ่านพร้อมกัน */
+/** จำนวนรูปที่อ่านพร้อมกันสูงสุด (ปรับลดลงอัตโนมัติชั่วคราวเมื่อชน 429 แล้วค่อยเพิ่มกลับ) */
 const CONCURRENCY = Math.max(1, Number(process.env.OCR_CONCURRENCY) || 4);
+const pool = new OcrPool({ maxConcurrency: CONCURRENCY });
 const AUTO = AI_STRONG_MODEL && AI_STRONG_MODEL !== AI_MODEL ? `${AI_MODEL} → ${AI_STRONG_MODEL}` : AI_MODEL;
-/** บัญชีใช้ไม่ได้ → พักไว้เท่านี้ก่อนลองใหม่ (เครดิตหมด/key ผิดต้องรอคนแก้ จึงพักนานกว่า) */
-const PAUSE_MS: Record<Exclude<AiFailure, "image">, number> = { account: 30 * 60 * 1000, outage: 2 * 60 * 1000 };
+/** บัญชีใช้ไม่ได้ → พักไว้เท่านี้ก่อนลองใหม่ (เครดิตหมด/key ผิดต้องรอคนแก้ จึงพักนานกว่า · 429 ใช้ exponential backoff แยกต่างหาก) */
+const PAUSE_MS: Record<"account" | "outage", number> = { account: 30 * 60 * 1000, outage: 2 * 60 * 1000 };
 /** cache รายการบัญชีจากฐานข้อมูลสั้น ๆ — ไม่ยิง query ซ้ำเมื่อรูปเข้าพร้อมกันหลายใบ แต่ยังรับค่าใหม่จากหน้าเว็บภายในไม่กี่วินาที */
 const ACCOUNTS_TTL_MS = 5_000;
 
@@ -107,6 +110,8 @@ let log: Log = console.log;
 class BadImageError extends Error {}
 /** บัญชีที่ต้องใช้ถูกพักอยู่ทั้งหมด (เครดิตหมด/key ผิด) — รูปรอจนพักเสร็จ ไม่นับเป็นรอบที่ลองแล้ว */
 class PausedError extends Error {}
+/** ทุกบัญชีติด rate limit (429) พร้อมกัน — รอช่วงสั้น ๆ พร้อม jitter แล้วลองใหม่ ไม่นับเป็นรอบที่ลองแล้ว */
+class RateLimitError extends Error {}
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const modelKey = (accountId: string, model: string) => `${accountId}:${model}`;
@@ -181,6 +186,7 @@ async function loadAccounts(): Promise<AiAccountClient[]> {
     if (dbUntil === null && prevUntil) {
       // ผู้ดูแลกดรีเซ็ตสถานะจากหน้าเว็บแล้ว → ปลดพักในหน่วยความจำทันที
       accountPausedUntil.delete(row.id);
+      pool.resetAccount(row.id);
       for (const key of accountModelPausedUntil.keys()) {
         if (key.startsWith(`${row.id}:`)) accountModelPausedUntil.delete(key);
       }
@@ -195,9 +201,24 @@ async function loadAccounts(): Promise<AiAccountClient[]> {
   return combined;
 }
 
-/** บันทึกการพักบัญชีเมื่อเครดิตหมด / key ใช้ไม่ได้ / ล่มชั่วคราว (และอัปเดตสถานะในฐานข้อมูลเพื่อให้หน้าเว็บเห็น) */
+/** บันทึกการพักบัญชีเมื่อเครดิตหมด / key ใช้ไม่ได้ / ติด 429 / ล่มชั่วคราว (และอัปเดตสถานะในฐานข้อมูลเมื่อเป็นปัญหาบัญชี) */
 function pauseAccount(account: AiAccountClient, error: unknown, failure: Exclude<AiFailure, "image">) {
   const message = messageOf(error);
+  if (failure === "rate_limit") {
+    const decision = pool.recordRateLimit(account.id, retryAfterMsOf(error));
+    const wasCooling = Date.now() < (accountPausedUntil.get(account.id) ?? 0);
+    if (decision.until > (accountPausedUntil.get(account.id) ?? 0)) {
+      accountPausedUntil.set(account.id, decision.until);
+    }
+    if (!wasCooling || decision.throttled) {
+      const throttleNote = decision.throttled ? ` · ลดความเร็วพร้อมกันเหลือ ${decision.concurrency}/${pool.maxConcurrency}` : "";
+      console.warn(
+        `[OCR] ! บัญชี ${account.name} ติด rate limit (429) — พัก ${(decision.cooldownMs / 1000).toFixed(1)} วิ (ครั้งที่ ${decision.streak})${throttleNote}`,
+      );
+    }
+    return;
+  }
+
   const badModel = failure === "account" ? unusableModel(error) : null;
   if (badModel) {
     const key = modelKey(account.id, badModel);
@@ -282,20 +303,35 @@ async function readWithAi(
   if (!hasAnyKeyForModels) throw new BadImageError(`No active API key configured for ${models.model}`);
 
   const usable = usableModels(models, allAccounts);
-  if (!usable) throw new PausedError(`All AI accounts paused (${models.model})`);
+  if (!usable) {
+    // ถ้าบัญชีที่พักอยู่ทั้งหมดเป็นช่วงพักสั้น (≤ 60 วิ เช่น 429) → รอช่วงสั้น ๆ พร้อม jitter ไม่รอ 30 วิ
+    const earliest = earliestPauseEnd(allAccounts, models);
+    if (earliest > 0 && earliest - Date.now() <= 60_000) {
+      throw new RateLimitError(`All AI accounts cooling down (${models.model})`);
+    }
+    throw new PausedError(`All AI accounts paused (${models.model})`);
+  }
 
   const now = Date.now();
-  // ส่งเฉพาะบัญชีที่ยังไม่ถูกพักสำหรับรุ่นหลักหรือรุ่นอ่านซ้ำ
-  const activeAccounts = allAccounts.filter(
-    (account) =>
-      (account.provider === providerOf(usable.model) && isAccountUsable(account, usable.model, now)) ||
-      (usable.strongModel && account.provider === providerOf(usable.strongModel) && isAccountUsable(account, usable.strongModel, now)),
+  // ส่งเฉพาะบัญชีที่ยังไม่ถูกพักสำหรับรุ่นหลักหรือรุ่นอ่านซ้ำ แล้วเรียงกระจายโหลด (least-in-flight + round-robin)
+  const activeAccounts = pool.orderAccounts(
+    allAccounts.filter(
+      (account) =>
+        (account.provider === providerOf(usable.model) && isAccountUsable(account, usable.model, now)) ||
+        (usable.strongModel && account.provider === providerOf(usable.strongModel) && isAccountUsable(account, usable.strongModel, now)),
+    ),
   );
 
   try {
     return await readSlipImage({ accounts: activeAccounts }, data, mimeType, {
       strong,
       onModel: (model) => onModel(model),
+      onAccountStart: (account) => pool.begin(account.id),
+      onAccountEnd: (account) => pool.end(account.id),
+      onAccountSuccess: (account) => {
+        const { rampedUp, concurrency } = pool.recordSuccess(account.id);
+        if (rampedUp) log(`[OCR] เพิ่มความเร็วอ่านพร้อมกันกลับเป็น ${concurrency}/${pool.maxConcurrency} รูป`);
+      },
       onAccountFailure: (account, error, failure) => pauseAccount(account, error, failure),
       models: usable,
     });
@@ -303,13 +339,13 @@ async function readWithAi(
     const failure = aiFailure(error);
     if (failure === "image") throw new BadImageError(`AI: ${messageOf(error)}`);
     if (failure === "account") throw new PausedError(messageOf(error));
+    if (failure === "rate_limit") throw new RateLimitError(messageOf(error));
     throw error;
   }
 }
 
-/** รูปที่ติดพัก — รอจนบัญชีแรกที่ใช้ได้กับรุ่นใดรุ่นหนึ่งพักเสร็จ */
-async function pauseDelay(models: OcrModels) {
-  const accounts = await loadAccounts();
+/** เวลาที่บัญชีแรกที่ใช้ได้กับรุ่นใดรุ่นหนึ่งจะพ้นพัก (0 = ไม่มีบัญชีที่เกี่ยวข้อง) */
+function earliestPauseEnd(accounts: readonly AiAccountClient[], models: OcrModels): number {
   const candidates = [models.model, models.strongModel].filter(Boolean);
   const ends: number[] = [];
   for (const model of candidates) {
@@ -318,8 +354,16 @@ async function pauseDelay(models: OcrModels) {
       if (account.provider === provider) ends.push(accountPauseEnd(account.id, model));
     }
   }
-  if (ends.length === 0) return RETRY_MS;
-  return Math.max(RETRY_MS, Math.min(...ends) - Date.now());
+  return ends.length === 0 ? 0 : Math.min(...ends);
+}
+
+/** รูปที่ติดพัก — รอจนบัญชีแรกที่ใช้ได้กับรุ่นใดรุ่นหนึ่งพักเสร็จ */
+async function pauseDelay(models: OcrModels, short = false) {
+  const accounts = await loadAccounts();
+  const earliest = earliestPauseEnd(accounts, models);
+  if (short) return pool.rateLimitRetryDelay(earliest || Date.now() + 2_000);
+  if (earliest === 0) return RETRY_MS;
+  return Math.max(RETRY_MS, earliest - Date.now());
 }
 
 /** หน้าโพยขึ้นว่ากำลังอ่านด้วยรุ่นไหน (ticket_images.ocrReader) — บันทึกไม่ได้ก็อ่านต่อ */
@@ -384,6 +428,7 @@ async function ocrTicketImage(ticketId: string) {
       `[OCR] ${readerOf(read)} อ่านรูปของโพย ${ticketId} แล้ว ${lines} บรรทัด (${((Date.now() - started) / 1000).toFixed(1)} วินาที) — ${result.action}`,
     );
   } catch (error) {
+    if (error instanceof RateLimitError) return retryLater(ticketId, await pauseDelay(models, true));
     if (error instanceof PausedError) return retryLater(ticketId, await pauseDelay(models));
 
     const message = messageOf(error);
@@ -402,7 +447,7 @@ async function ocrTicketImage(ticketId: string) {
 }
 
 function drain() {
-  while (reading.size < CONCURRENCY && queue.length > 0) {
+  while (reading.size < pool.concurrency && queue.length > 0) {
     const ticketId = queue.shift()!;
     reading.add(ticketId);
     // รูปเดียวพังต้องไม่ทำให้คิวหยุด

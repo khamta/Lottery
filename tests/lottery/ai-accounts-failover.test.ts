@@ -191,7 +191,7 @@ describe("readSlipImage — เลือกบัญชีแยกหลัก/
 
     expect(failed).toEqual([
       { id: "o1", failure: "account" },
-      { id: "o2", failure: "outage" },
+      { id: "o2", failure: "rate_limit" },
     ]);
     expect(read.account).toBe("Ollama 3");
     expect(read.text).toBe("45=10\nລວມ10");

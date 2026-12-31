@@ -9,6 +9,7 @@ import {
   escalationReason,
   isAiRead,
   failureProvider,
+  retryAfterMsOf,
   unusableModel,
   readSlipImage,
   slipTextOf,
@@ -195,11 +196,23 @@ describe("aiFailure — Claude อ่านไม่ได้แล้วรู�
     expect(aiFailure(apiError(404, "not_found_error"))).toBe("account");
   });
 
-  test("ล่ม / rate limit / ต่อเครือข่ายไม่ได้ → outage (พักสั้น ๆ)", () => {
-    expect(aiFailure(apiError(429, "rate_limit_error"))).toBe("outage");
+  test("429 → rate_limit (พักสั้นแบบ backoff) · ล่ม / ต่อเครือข่ายไม่ได้ → outage", () => {
+    expect(aiFailure(apiError(429, "rate_limit_error"))).toBe("rate_limit");
     expect(aiFailure(apiError(529, "overloaded_error"))).toBe("outage");
     expect(aiFailure(new Anthropic.APIConnectionError({ message: "fetch failed" }))).toBe("outage");
     expect(aiFailure(new Error("socket hang up"))).toBe("outage");
+  });
+
+  test("retryAfterMsOf — อ่านค่า Retry-After จาก error ของ Claude และ Ollama", () => {
+    const withRetry = Anthropic.APIError.generate(
+      429,
+      { type: "error", error: { type: "rate_limit_error", message: "rate limit" } },
+      "rate limit",
+      new Headers({ "retry-after": "7" }),
+    );
+    expect(retryAfterMsOf(withRetry)).toBe(7000);
+    expect(retryAfterMsOf(new OllamaError("too many requests", 429, "gemma4:31b", 4500))).toBe(4500);
+    expect(retryAfterMsOf(new Error("other"))).toBeUndefined();
   });
 
   test("รูปนี้รูปเดียวมีปัญหา → image (รูปถัดไปยังใช้ Claude)", () => {
@@ -407,11 +420,38 @@ describe("aiFailure / failureProvider — Ollama", () => {
     expect(aiFailure(new OllamaError("you have run out of usage credits", 429))).toBe("account");
   });
 
-  test("rate limit / ล่ม / ต่อไม่ได้ → outage · รูปเสีย → image", () => {
-    expect(aiFailure(new OllamaError("too many requests", 429))).toBe("outage");
+  test("429 → rate_limit · ล่ม / ต่อไม่ได้ → outage · รูปเสีย → image", () => {
+    expect(aiFailure(new OllamaError("too many requests", 429))).toBe("rate_limit");
     expect(aiFailure(new OllamaError("bad gateway", 502))).toBe("outage");
     expect(aiFailure(new OllamaError("fetch failed"))).toBe("outage");
     expect(aiFailure(new OllamaError("invalid image", 400))).toBe("image");
+  });
+
+  test("หลายบัญชี: บัญชีแรกติด 429 → สลับไปบัญชีถัดไปทันที และแจ้ง lifecycle callbacks ครบ", async () => {
+    const first = fakeOllama(new OllamaError("too many requests", 429, "gemma4:31b", 5000));
+    const second = fakeOllama({ text: "612=5\nລວມ5000" });
+    const events: string[] = [];
+
+    const read = await readSlipImage(
+      {
+        accounts: [
+          { id: "acc-1", name: "Ollama 1", provider: "ollama", ollama: first.client },
+          { id: "acc-2", name: "Ollama 2", provider: "ollama", ollama: second.client },
+        ],
+      },
+      jpeg,
+      "image/jpeg",
+      {
+        models: { model: "gemma4:31b", strongModel: "" },
+        onAccountStart: (acc) => events.push(`start:${acc.id}`),
+        onAccountEnd: (acc) => events.push(`end:${acc.id}`),
+        onAccountSuccess: (acc) => events.push(`ok:${acc.id}`),
+        onAccountFailure: (acc, _err, failure) => events.push(`fail:${acc.id}:${failure}`),
+      },
+    );
+
+    expect(read).toEqual({ engine: "ollama", model: "gemma4:31b", text: "612=5\nລວມ5000", account: "Ollama 2" });
+    expect(events).toEqual(["start:acc-1", "fail:acc-1:rate_limit", "end:acc-1", "start:acc-2", "ok:acc-2", "end:acc-2"]);
   });
 
   test("รุ่นไม่อยู่ในแผน / ชื่อรุ่นผิด → พักเฉพาะรุ่นนั้น · key ผิด / เครดิตหมด → พักทั้ง Ollama", () => {

@@ -82,6 +82,7 @@ services:
     restart: unless-stopped
     environment:
       <<: *app-env
+      DATABASE_URL: postgresql://${POSTGRES_USER:-lottery}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db:5432/${POSTGRES_DB:-lottery}?schema=public&sslmode=disable&connection_limit=${WORKER_DB_POOL:-20}
       WA_AUTH_DIR: /data/wa-auth
       OCR_URL: http://ocr:8000
       # ตั้งใน .env ของเซิร์ฟเวอร์แล้วบอทอ่านรูปด้วย Claude ก่อน — อ่านไม่ได้/เครดิตหมด/ติดต่อไม่ได้ ใช้ ocr แทน (ocr จึงต้องเปิดไว้เสมอ)

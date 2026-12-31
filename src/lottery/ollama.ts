@@ -23,12 +23,24 @@ export type OllamaChatResponse = {
 
 export type OllamaClient = { chat(request: OllamaChatRequest): Promise<OllamaChatResponse> };
 
-/** status ว่าง = ต่อไม่ได้ · model = รุ่นที่เรียก (บอกได้ว่าใช้ไม่ได้ทั้งบัญชีหรือแค่รุ่นนี้) */
+/** แปลง header Retry-After (วินาที หรือ HTTP-date) เป็นมิลลิวินาที — ไม่มีหรือไม่ถูกต้อง = undefined */
+export function parseRetryAfterMs(value: string | null | undefined, now = Date.now()): number | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds) && seconds > 0) return Math.round(seconds * 1000);
+  const dateMs = Date.parse(trimmed);
+  if (Number.isFinite(dateMs) && dateMs > now) return dateMs - now;
+  return undefined;
+}
+
+/** status ว่าง = ต่อไม่ได้ · model = รุ่นที่เรียก (บอกได้ว่าใช้ไม่ได้ทั้งบัญชีหรือแค่รุ่นนี้) · retryAfterMs = เวลาที่เซิร์ฟเวอร์ขอให้รอ (429) */
 export class OllamaError extends Error {
   constructor(
     message: string,
     readonly status?: number,
     readonly model?: string,
+    readonly retryAfterMs?: number,
   ) {
     super(message);
     this.name = "OllamaError";
@@ -62,7 +74,8 @@ export function createOllamaClient(apiKey: string, host = OLLAMA_HOST): OllamaCl
         } catch {
           // ตอบเป็นข้อความธรรมดา
         }
-        throw new OllamaError(message || `HTTP ${response.status}`, response.status, request.model);
+        const retryAfterMs = response.status === 429 ? parseRetryAfterMs(response.headers.get("retry-after")) : undefined;
+        throw new OllamaError(message || `HTTP ${response.status}`, response.status, request.model, retryAfterMs);
       }
       return (await response.json()) as OllamaChatResponse;
     },

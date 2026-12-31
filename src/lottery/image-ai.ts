@@ -30,7 +30,7 @@ import Anthropic from "@anthropic-ai/sdk";
 
 import { AI_MODEL, AI_STRONG_MODEL, providerOf, type AiProvider, type OcrModels } from "./ai-models";
 import { enhanceSlipImage } from "./image-enhance";
-import { OllamaError, type OllamaClient } from "./ollama";
+import { OllamaError, parseRetryAfterMs, type OllamaClient } from "./ollama";
 import { parseTicket } from "./parser";
 
 export { AI_MODEL, AI_STRONG_MODEL };
@@ -86,11 +86,12 @@ export class AiImageError extends Error {}
 
 /**
  * AI อ่านรูปไม่ได้เพราะอะไร — ต่างกันที่รูปถัดไป (worker/ocr.ts)
- *   "image"   รูปนี้รูปเดียว (ชนิดไฟล์ไม่รองรับ / รูปเสีย / ใหญ่เกิน / โมเดลปฏิเสธ / ไม่ได้ตั้ง key) — รูปถัดไปยังใช้ผู้ให้บริการนี้
- *   "account" เครดิตหมด / key ผิดหรือถูกปิด / ชื่อรุ่นผิด — พักผู้ให้บริการนั้นนาน จนกว่าจะเติมเครดิตหรือแก้ค่า
- *   "outage"  ล่ม / ติด rate limit / ต่อเครือข่ายไม่ได้ — พักสั้น ๆ
+ *   "image"      รูปนี้รูปเดียว (ชนิดไฟล์ไม่รองรับ / รูปเสีย / ใหญ่เกิน / โมเดลปฏิเสธ / ไม่ได้ตั้ง key) — รูปถัดไปยังใช้ผู้ให้บริการนี้
+ *   "account"    เครดิตหมด / key ผิดหรือถูกปิด / ชื่อรุ่นผิด — พักผู้ให้บริการนั้นนาน จนกว่าจะเติมเครดิตหรือแก้ค่า
+ *   "rate_limit" ติด rate limit (429) — พักบัญชีนั้นสั้น ๆ แบบ exponential backoff แล้วค่อยลดความเร็วอัตโนมัติ (ไม่หยุดทั้งบัญชี 2 นาที)
+ *   "outage"     ล่ม / ต่อเครือข่ายไม่ได้ — พักสั้น ๆ
  */
-export type AiFailure = "image" | "account" | "outage";
+export type AiFailure = "image" | "account" | "rate_limit" | "outage";
 
 /** ความผิดพลาดนี้มาจากผู้ให้บริการไหน (worker พักเฉพาะผู้ให้บริการนั้น) — null = ไม่เกี่ยวกับผู้ให้บริการ (รูปเสีย) */
 export function failureProvider(error: unknown): AiProvider | null {
@@ -117,6 +118,7 @@ export function aiFailure(error: unknown): AiFailure {
   const billing = body?.error?.type === "billing_error" || /credit balance/i.test(error.message);
   if (billing || [401, 402, 403, 404].includes(error.status)) return "account";
   if ([400, 413, 422].includes(error.status)) return "image";
+  if (error.status === 429) return "rate_limit";
   return "outage";
 }
 
@@ -125,7 +127,15 @@ function ollamaFailure(error: OllamaError): AiFailure {
   const billing = /credit|quota|balance|usage limit|subscription/i.test(error.message);
   if (billing || [401, 402, 403, 404].includes(error.status)) return "account";
   if ([400, 413, 422].includes(error.status)) return "image";
+  if (error.status === 429) return "rate_limit";
   return "outage";
+}
+
+/** ดึงค่า Retry-After (มิลลิวินาที) จาก error ของ Claude หรือ Ollama — ไม่มี = undefined */
+export function retryAfterMsOf(error: unknown): number | undefined {
+  if (error instanceof OllamaError) return error.retryAfterMs;
+  if (error instanceof Anthropic.APIError) return parseRetryAfterMs(error.headers?.get("retry-after"));
+  return undefined;
 }
 
 export const isAiRead = (ocr: unknown): ocr is AiRead => {
@@ -264,12 +274,18 @@ export async function readSlipImage(
     strong = false,
     onModel,
     onFreeFailure,
+    onAccountStart,
+    onAccountEnd,
+    onAccountSuccess,
     onAccountFailure,
     models = { model: AI_MODEL, strongModel: AI_STRONG_MODEL },
   }: {
     strong?: boolean;
     onModel?: (model: string, account?: AiAccountClient) => unknown;
     onFreeFailure?: (error: OllamaError) => unknown;
+    onAccountStart?: (account: AiAccountClient) => void;
+    onAccountEnd?: (account: AiAccountClient) => void;
+    onAccountSuccess?: (account: AiAccountClient) => void;
     onAccountFailure?: (account: AiAccountClient, error: unknown, failure: Exclude<AiFailure, "image">) => unknown;
     models?: OcrModels;
   } = {},
@@ -288,8 +304,10 @@ export async function readSlipImage(
     let lastError: unknown;
     for (const account of candidates) {
       await onModel?.(model, account);
+      onAccountStart?.(account);
       try {
         const result = await readWithAccount(account, model, image);
+        onAccountSuccess?.(account);
         return { ...result, account: account.name, ...(account.free ? { free: true as const } : {}) };
       } catch (error) {
         const failure = aiFailure(error);
@@ -297,6 +315,8 @@ export async function readSlipImage(
         if (failure === "image") throw error;
         lastError = error;
         await onAccountFailure?.(account, error, failure);
+      } finally {
+        onAccountEnd?.(account);
       }
     }
     throw lastError;
