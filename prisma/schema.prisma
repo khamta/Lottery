@@ -250,12 +250,13 @@ model Dealer {
   /// false = รอคนตรวจทุกใบ นับยอดเมื่อกดบันทึก · มีผลกับรูปที่อ่านเสร็จหลังจากนี้ (ดู src/lottery/ticket.ts)
   aiAutoCount    Boolean @default(true)
 
-  draws     Draw[]
-  customers Customer[]
-  limits    Limit[]
-  groups     WhatsappGroup[]
-  readRules  ReadRule[]
-  ticketSeen TicketSeen[]
+  draws           Draw[]
+  customers       Customer[]
+  limits          Limit[]
+  groups          WhatsappGroup[]
+  readRules       ReadRule[]
+  ticketSeen      TicketSeen[]
+  trainingSamples AiTrainingSample[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -363,9 +364,11 @@ model Ticket {
   createdById String?
   bets        Bet[]
   /// รูปโพยที่ลูกค้าส่งมาแทนข้อความ (มีเฉพาะโพยจากรูป)
-  image       TicketImage?
+  image          TicketImage?
+  /// ตัวอย่างสำหรับฝึก AI ที่เก็บอัตโนมัติเมื่อคนตรวจและยืนยันโพยนี้แล้ว
+  trainingSample AiTrainingSample?
   /// ผู้ใช้ที่เปิดดูโพยนี้แล้ว (ตัวนับยังไม่ได้ดูของหน้าโพย)
-  reads       TicketRead[]
+  reads          TicketRead[]
 
   /// เวลาที่คนแก้โพยครั้งล่าสุด (แก้ข้อความ / ย้อนกลับไปรอตรวจ / แก้รูป) — null = ยังไม่เคยแก้
   /// ไม่ใช้ updatedAt เพราะบอทอ่านรูป/ข้อความเสร็จก็เปลี่ยนด้วย · ปุ่ม "แก้ไขล่าสุด" ของหน้าโพย (?edited=1)
@@ -627,4 +630,50 @@ model AiAccount {
 
   @@index([provider, enabled, priority])
   @@map("ai_accounts")
+}
+
+/// ตัวอย่างฝึก AI จากรูปโพยที่คนตรวจแก้และยืนยันแล้ว (CONFIRMED)
+/// ใช้ 2 ทางพร้อมกัน:
+///   1. Few-Shot Learning อัตโนมัติ — บอทดึงตัวอย่างที่ใกล้เคียง (ลูกค้า/คนส่ง/กลุ่มเดียวกัน) แนบไปสอน AI ตอนอ่านรูปถัดไป
+///   2. Training Dataset — เก็บสถิติความแม่นยำและ Export เป็น JSONL สำหรับนำไป Fine-tune โมเดลของตัวเองได้
+model AiTrainingSample {
+  id       String @id @default(cuid())
+  dealerId String
+  dealer   Dealer @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+
+  /// โพยต้นทาง — null ได้หากโพยถูกลบภายหลัง แต่ตัวอย่างฝึกและไฟล์รูปยังคงอยู่
+  ticketId   String? @unique
+  ticket     Ticket? @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  groupId    String?
+  customerId String?
+  senderId   String?
+  senderName String?
+
+  /// path ของไฟล์รูปโพยใต้โฟลเดอร์ uploads (เช่น tickets/2026-10/<uuid>.jpg)
+  imagePath String
+  mimeType  String
+
+  /// ข้อความที่ AI อ่านได้ก่อนคนตรวจแก้ (ว่าง = AI อ่านไม่ได้หรือยังไม่ได้อ่าน)
+  aiText       String  @default("") @db.Text
+  /// ชื่อรุ่น AI ที่อ่านรูปนี้ครั้งล่าสุด
+  aiModel      String?
+  /// ข้อความโพยที่ถูกต้องหลังคนตรวจแก้และยืนยันแล้ว (ground truth)
+  groundTruth  String  @db.Text
+  /// true = คนต้องแก้ข้อความจากที่ AI อ่าน · false = AI อ่านตรงทุกบรรทัด
+  wasCorrected Boolean @default(false)
+  /// ความแม่นยำระดับบรรทัดของ AI เทียบกับผลที่คนยืนยัน (0–100)
+  accuracy     Int     @default(100)
+  /// เปิดให้บอทดึงตัวอย่างนี้ไปสอน AI ใน prompt (Few-Shot) เมื่ออ่านรูปใหม่
+  useInPrompt  Boolean @default(true)
+  /// หมายเหตุ/คำแนะนำลายมือที่คนเขียนเสริมให้ AI (เช่น "ลูกค้าคนนี้เขียน 1 มีหางคล้าย 7")
+  note         String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([dealerId, useInPrompt, wasCorrected, updatedAt])
+  @@index([dealerId, customerId, useInPrompt, updatedAt])
+  @@index([dealerId, senderId, useInPrompt, updatedAt])
+  @@index([dealerId, groupId, useInPrompt, updatedAt])
+  @@map("ai_training_samples")
 }

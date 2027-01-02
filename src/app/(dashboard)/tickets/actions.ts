@@ -13,6 +13,7 @@ import { nextBillNo } from "@/lottery/bill";
 import { requireDealerId } from "@/lottery/dealer";
 import { DEFAULT_LAK_MULTIPLIER } from "@/lottery/parser";
 import { removeTicketImage, saveTicketImage } from "@/lottery/image-store";
+import { captureTrainingSample } from "@/lottery/ai-training";
 import { releaseHeldTickets, replaceImageAndReread, requestImageReread, rulesOf, type RereadSkip } from "@/lottery/ingest";
 import { groupReadOf } from "@/lottery/group-read";
 import { readTicketText } from "@/lottery/ticket";
@@ -142,7 +143,10 @@ export const updateTicket = createAction(
     const ticket = await prisma.$transaction(async (tx) => {
       const existing = await tx.ticket.findFirst({
         where: { id, draw: { dealerId } },
-        include: { draw: { select: { status: true, closesAt: true } }, image: { select: { id: true } } },
+        include: {
+          draw: { select: { status: true, closesAt: true } },
+          image: { select: { id: true, path: true, mimeType: true, ocrText: true, ocrReader: true } },
+        },
       });
       if (!existing) throw new Error("tickets.notFound");
       const { draw, image, ...before } = existing;
@@ -154,6 +158,21 @@ export const updateTicket = createAction(
       const ticket = await tx.ticket.update({ where: { id }, data: { ...data, editedAt: new Date() } });
       if (bets.length > 0) {
         await tx.bet.createMany({ data: bets.map((bet) => ({ ...bet, ticketId: id })) });
+      }
+
+      // เมื่อคนตรวจแก้และยืนยันโพยจากรูป (CONFIRMED) → เก็บเป็นตัวอย่างฝึก AI อัตโนมัติ
+      if (image?.path && ticket.status === "CONFIRMED") {
+        await captureTrainingSample(tx, {
+          dealerId,
+          ticketId: ticket.id,
+          status: ticket.status,
+          rawText: ticket.rawText,
+          groupId: ticket.groupId,
+          customerId: ticket.customerId,
+          senderId: ticket.senderId,
+          senderName: ticket.senderName,
+          image,
+        });
       }
 
       await logAudit(tx, {

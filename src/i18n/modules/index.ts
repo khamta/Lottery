@@ -15,6 +15,7 @@ import { membersMessages } from "./members";
 import { readRulesMessages } from "./read-rules";
 import { accountMessages } from "./account";
 import { aiAccountsMessages } from "./ai-accounts";
+import { aiTrainingMessages } from "./ai-training";
 
 export const moduleMessages = [
   productsMessages,
@@ -30,4 +31,5 @@ export const moduleMessages = [
   readRulesMessages,
   accountMessages,
   aiAccountsMessages,
+  aiTrainingMessages,
 ] as const;

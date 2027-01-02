@@ -3508,3 +3508,43 @@ describe("หัววันที่ติด ລາວ · บรรทัด�
     expect(parseTicket("30-100\n22.12.26", { drawDate }).bets.map((b) => b.number)).toContain("22");
   });
 });
+
+describe("บรรทัดเลข 3 ตัวล้วนเว้นวรรคเหนือบรรทัด เลข=ยอด → ใช้ยอดเดียวกันทั้งชุด", () => {
+  test("โพยเต็มในรูป: 011 051 091 / 111 151 191 / 226 266 / 006 046 086 / 206 246 286 =5 → 14 รายการ เลขละ 5,000 กีบ", () => {
+    const ticket = parseTicket("011 051 091\n111 151 191\n226 266\n006 046 086\n206 246 286 =5");
+    expect(ticket.issues).toEqual([]);
+    expect(ticket.needsReview).toBe(false);
+    expect(brief(ticket.bets)).toEqual(
+      ["011", "051", "091", "111", "151", "191", "226", "266", "006", "046", "086", "206", "246", "286"].map(
+        (n) => `${n} TOP LAK 5000`,
+      ),
+    );
+    expect(ticket.typedTotal).toBe(70);
+  });
+
+  test("รูปแบบอื่น (แยกหลายชุด · ตัวท้ายขึ้นต้น 0 · 2 ตัวเว้นวรรคยังเป็น เลข=ยอด ตามเดิม)", () => {
+    const twoGroups = parseTicket("011 051 091\n111 151 191 =5\n226 266\n006 046 086 =10");
+    expect(twoGroups.issues).toEqual([]);
+    expect(twoGroups.bets.filter((b) => b.amount === 5000).map((b) => b.number)).toEqual([
+      "011", "051", "091", "111", "151", "191",
+    ]);
+    expect(twoGroups.bets.filter((b) => b.amount === 10000).map((b) => b.number)).toEqual([
+      "226", "266", "006", "046", "086",
+    ]);
+
+    // ตัวท้ายขึ้นต้น 0 (เช่น 00 / 08) ไม่ใช่ยอด → ใช้ยอดบรรทัดล่าง
+    const leadingZero = parseTicket("20 60 00\n01 41 81 =5");
+    expect(leadingZero.issues).toEqual([]);
+    expect(brief(leadingZero.bets)).toEqual(["20", "60", "00", "01", "41", "81"].map((n) => `${n} TOP LAK 5000`));
+
+    // เลข 2 ตัวเว้นวรรค (35 50 / 32 72 50) ยังอ่านเป็น เลข=ยอด ตามเดิม
+    expect(brief(parseTicket("35 50\n32=5").bets)).toEqual(["35 TOP LAK 50000", "32 TOP LAK 5000"]);
+    expect(brief(parseTicket("32 72 50\n24 64 11=10").bets)).toEqual([
+      "32 TOP LAK 50000",
+      "72 TOP LAK 50000",
+      "24 TOP LAK 10000",
+      "64 TOP LAK 10000",
+      "11 TOP LAK 10000",
+    ]);
+  });
+});

@@ -1442,7 +1442,8 @@ function readTicket(input: string, options: ParseOptions, wide: boolean): Parsed
   }
   // บรรทัดเลขล้วนติดเหนือบรรทัด "เลข=ยอด" / "เลข ໂຕ ยอด" = เลขที่ใช้ยอดเดียวกัน
   // อ่านแบบกว้าง (ดู parseTicket): ทุกบรรทัดเลขล้วน
-  // อ่านปกติ: บรรทัดเลขเดี่ยว · 4 ตัวขึ้นไป · หรือ 2–3 ตัวที่คั่นด้วยเครื่องหมายที่ไม่ใช่ช่องว่าง ("09-49-89" / "30-70" / "09.49.89")
+  // อ่านปกติ: บรรทัดเลขเดี่ยว · 4 ตัวขึ้นไป · เลข 3 ตัวล้วน ("011 051 091" / "226 266") · ตัวท้ายขึ้นต้น 0 ("20 60 00" ไม่ใช่ยอด)
+  // · หรือ 2–3 ตัวที่คั่นด้วยเครื่องหมายที่ไม่ใช่ช่องว่าง ("09-49-89" / "30-70" / "09.49.89")
   // ("32 72" / "32 72 50" ที่คั่นด้วยช่องว่างยังกำกวมกับ "{N} {A}" และ "30-70" ที่ทั้งโพยไม่ได้ใช้ขีดคั่นเลขยังเป็น เลข-ยอด)
   const isShareableNumbers = (text: string, index: number) => {
     if (isTopDrawDate(index)) return false;
@@ -1455,6 +1456,7 @@ function readTicket(input: string, options: ParseOptions, wide: boolean): Parsed
     if (SLASH_AMOUNT_LINE.test(text) && (!slashNumbers || tokens.length > 2)) return false;
     if (UNDERSCORE_LINE.test(text) || PLUS_LINE.test(text) || ELLIPSIS_LINE.test(text) || DOUBLE_DASH_LINE.test(text)) return false;
     if (tokens.length >= 4 || tokens.length === 1) return true;
+    if (tokens.every((t) => t.length === 3) || tokens.at(-1)!.startsWith("0")) return true;
     return !/\d\s+\d/.test(text);
   };
   const isNumbersAmountLine = (text: string) => {

@@ -48,6 +48,16 @@ export type AiRead = {
   account?: string;
   /** อ่านด้วยบัญชีฟรีของ Ollama (OLLAMA_FREE_API_KEY) */
   free?: true;
+  /** จำนวนตัวอย่างโพยที่คนตรวจยืนยันแล้วซึ่งแนบไปสอน AI ในรอบนี้ (Few-Shot) */
+  trainedWith?: number;
+};
+
+/** ตัวอย่างโพยที่คนตรวจแก้/ยืนยันแล้ว สำหรับแนบไปสอน AI (Few-Shot Vision Learning) */
+export type SlipFewShotExample = {
+  data: Uint8Array;
+  mimeType: string;
+  groundTruth: string;
+  note?: string;
 };
 
 /** บัญชี AI หนึ่งบัญชี (จาก ai_accounts หรือ env) */
@@ -279,6 +289,7 @@ export async function readSlipImage(
     onAccountSuccess,
     onAccountFailure,
     models = { model: AI_MODEL, strongModel: AI_STRONG_MODEL },
+    examples = [],
   }: {
     strong?: boolean;
     onModel?: (model: string, account?: AiAccountClient) => unknown;
@@ -288,11 +299,31 @@ export async function readSlipImage(
     onAccountSuccess?: (account: AiAccountClient) => void;
     onAccountFailure?: (account: AiAccountClient, error: unknown, failure: Exclude<AiFailure, "image">) => unknown;
     models?: OcrModels;
+    examples?: readonly SlipFewShotExample[];
   } = {},
 ): Promise<AiRead> {
   mediaTypeOf(mimeType);
   const enhanced = await enhanceSlipImage(data, mimeType);
   const image = { mediaType: mediaTypeOf(enhanced.mimeType), data: Buffer.from(enhanced.data).toString("base64") };
+
+  // เตรียมรูปตัวอย่าง Few-Shot (ย่อขนาดตามกฎเดียวกับรูปหลัก — ตัวอย่างไหนรูปเสียข้ามไป ไม่ทำให้การอ่านรูปหลักพัง)
+  const preparedExamples: PreparedFewShot[] = [];
+  for (const example of examples) {
+    if (!example.groundTruth.trim()) continue;
+    try {
+      mediaTypeOf(example.mimeType);
+      const enhancedExample = await enhanceSlipImage(example.data, example.mimeType);
+      preparedExamples.push({
+        mediaType: mediaTypeOf(enhancedExample.mimeType),
+        data: Buffer.from(enhancedExample.data).toString("base64"),
+        groundTruth: example.groundTruth.trim(),
+        note: example.note?.trim() || undefined,
+      });
+    } catch {
+      // ข้ามตัวอย่างที่รูปเสีย
+    }
+  }
+  const trainedMeta = preparedExamples.length > 0 ? { trainedWith: preparedExamples.length } : {};
 
   const readMultiAccount = async (model: string, preferredAccountId: string | null | undefined): Promise<AiRead> => {
     const provider = providerOf(model);
@@ -306,9 +337,9 @@ export async function readSlipImage(
       await onModel?.(model, account);
       onAccountStart?.(account);
       try {
-        const result = await readWithAccount(account, model, image);
+        const result = await readWithAccount(account, model, image, preparedExamples);
         onAccountSuccess?.(account);
-        return { ...result, account: account.name, ...(account.free ? { free: true as const } : {}) };
+        return { ...result, ...trainedMeta, account: account.name, ...(account.free ? { free: true as const } : {}) };
       } catch (error) {
         const failure = aiFailure(error);
         // รูปนี้เองมีปัญหา (ยาวเกิน / รูปเสีย / ปฏิเสธ) → เปลี่ยนบัญชีก็อ่านไม่ได้เหมือนกัน
@@ -326,14 +357,16 @@ export async function readSlipImage(
   const read = async (model: string, preferredAccountId: string | null | undefined, first = false) => {
     if (clients.accounts) return readMultiAccount(model, preferredAccountId);
     await onModel?.(model);
-    if (!first || !clients.ollamaFree || providerOf(model) !== "ollama") return readWith(clients, model, image);
+    if (!first || !clients.ollamaFree || providerOf(model) !== "ollama") {
+      return { ...(await readWith(clients, model, image, preparedExamples)), ...trainedMeta };
+    }
     try {
-      return { ...(await readWithOllama(clients.ollamaFree, model, image)), free: true as const };
+      return { ...(await readWithOllama(clients.ollamaFree, model, image, preparedExamples)), ...trainedMeta, free: true as const };
     } catch (error) {
       // รูปนี้เองมีปัญหา (ยาวเกิน / รูปเสีย) → บัญชีเสียเงินก็อ่านไม่ได้เหมือนกัน
       if (!(error instanceof OllamaError) || aiFailure(error) === "image" || !clients.ollama) throw error;
       await onFreeFailure?.(error);
-      return readWith(clients, model, image);
+      return { ...(await readWith(clients, model, image, preparedExamples)), ...trainedMeta };
     }
   };
 
@@ -378,26 +411,74 @@ export async function readSlipImage(
 }
 
 type SlipImage = { mediaType: MediaType; data: string };
+type PreparedFewShot = SlipImage & { groundTruth: string; note?: string };
 
-async function readWithAccount(account: AiAccountClient, model: string, image: SlipImage): Promise<AiRead> {
+const exampleUserText = (note?: string) =>
+  note ? `Transcribe this slip.\nHandwriting note: ${note}` : "Transcribe this slip.";
+
+async function readWithAccount(
+  account: AiAccountClient,
+  model: string,
+  image: SlipImage,
+  examples: readonly PreparedFewShot[],
+): Promise<AiRead> {
   if (account.provider === "ollama") {
     if (!account.ollama) throw new AiImageError(`OLLAMA_API_KEY is not set (model ${model})`);
-    return readWithOllama(account.ollama, model, image);
+    return readWithOllama(account.ollama, model, image, examples);
   }
   if (!account.claude) throw new AiImageError(`ANTHROPIC_API_KEY is not set (model ${model})`);
-  return readWithClaude(account.claude, model, image);
+  return readWithClaude(account.claude, model, image, examples);
 }
 
-async function readWith(clients: AiClients, model: string, image: SlipImage): Promise<AiRead> {
+async function readWith(
+  clients: AiClients,
+  model: string,
+  image: SlipImage,
+  examples: readonly PreparedFewShot[],
+): Promise<AiRead> {
   if (providerOf(model) === "ollama") {
     if (!clients.ollama) throw new AiImageError(`OLLAMA_API_KEY is not set (model ${model})`);
-    return readWithOllama(clients.ollama, model, image);
+    return readWithOllama(clients.ollama, model, image, examples);
   }
   if (!clients.claude) throw new AiImageError(`ANTHROPIC_API_KEY is not set (model ${model})`);
-  return readWithClaude(clients.claude, model, image);
+  return readWithClaude(clients.claude, model, image, examples);
 }
 
-async function readWithClaude(client: Anthropic, model: string, image: SlipImage): Promise<AiRead> {
+async function readWithClaude(
+  client: Anthropic,
+  model: string,
+  image: SlipImage,
+  examples: readonly PreparedFewShot[],
+): Promise<AiRead> {
+  const messages: Anthropic.Beta.Messages.BetaMessageParam[] = [
+    ...examples.flatMap<Anthropic.Beta.Messages.BetaMessageParam>((example) => [
+      {
+        role: "user",
+        content: [
+          {
+            type: "image",
+            source: { type: "base64", media_type: example.mediaType, data: example.data },
+          },
+          { type: "text", text: exampleUserText(example.note) },
+        ],
+      },
+      {
+        role: "assistant",
+        content: example.groundTruth,
+      },
+    ]),
+    {
+      role: "user",
+      content: [
+        {
+          type: "image",
+          source: { type: "base64", media_type: image.mediaType, data: image.data },
+        },
+        { type: "text", text: "Transcribe this slip." },
+      ],
+    },
+  ];
+
   const stream = client.beta.messages.stream({
     model,
     max_tokens: MAX_TOKENS,
@@ -408,18 +489,7 @@ async function readWithClaude(client: Anthropic, model: string, image: SlipImage
     fallbacks: "default",
     // prompt เหมือนกันทุกรูป — cache ไว้ จ่ายส่วนนี้ถูกลงมาก
     system: [{ type: "text", text: SLIP_PROMPT, cache_control: { type: "ephemeral" } }],
-    messages: [
-      {
-        role: "user",
-        content: [
-          {
-            type: "image",
-            source: { type: "base64", media_type: image.mediaType, data: image.data },
-          },
-          { type: "text", text: "Transcribe this slip." },
-        ],
-      },
-    ],
+    messages,
   });
   const message = await stream.finalMessage();
 
@@ -431,13 +501,22 @@ async function readWithClaude(client: Anthropic, model: string, image: SlipImage
 }
 
 /** Ollama ไม่มี cache / fallback / effort แบบ Claude — ใช้ prompt ชุดเดียวกัน temperature 0 ให้อ่านตรงที่สุด */
-async function readWithOllama(client: OllamaClient, model: string, image: SlipImage): Promise<AiRead> {
+async function readWithOllama(
+  client: OllamaClient,
+  model: string,
+  image: SlipImage,
+  examples: readonly PreparedFewShot[],
+): Promise<AiRead> {
   const response = await client.chat({
     model,
     stream: false,
     options: { temperature: 0, num_predict: MAX_TOKENS },
     messages: [
       { role: "system", content: SLIP_PROMPT },
+      ...examples.flatMap((example) => [
+        { role: "user" as const, content: exampleUserText(example.note), images: [example.data] },
+        { role: "assistant" as const, content: example.groundTruth },
+      ]),
       { role: "user", content: "Transcribe this slip.", images: [image.data] },
     ],
   });

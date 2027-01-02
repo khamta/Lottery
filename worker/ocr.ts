@@ -34,7 +34,9 @@ import {
   type AiAccountClient,
   type AiFailure,
   type AiRead,
+  type SlipFewShotExample,
 } from "@/lottery/image-ai";
+import { loadFewShotExamples } from "@/lottery/ai-training";
 import { readTicketImage } from "@/lottery/image-store";
 import { applyOcr } from "@/lottery/ingest";
 import { OcrPool } from "@/lottery/ocr-pool";
@@ -124,9 +126,10 @@ const isAccountUsable = (account: AiAccountClient, model: string, now = Date.now
 const readerOf = (read: AiRead) => {
   const format = (model: string, account?: string, free?: boolean) =>
     account ? `${model} · ${account}` : `${model}${free ? " บัญชีฟรี" : ""}`;
+  const trained = read.trainedWith ? ` [+${read.trainedWith} ตัวอย่างฝึก]` : "";
   return read.escalated
-    ? `AI (${format(read.escalated.model, read.escalated.account)} อ่านไม่ผ่าน: ${read.escalated.reason} → ${format(read.model, read.account)})`
-    : `AI (${format(read.model, read.account, read.free)})`;
+    ? `AI (${format(read.escalated.model, read.escalated.account)} อ่านไม่ผ่าน: ${read.escalated.reason} → ${format(read.model, read.account)})${trained}`
+    : `AI (${format(read.model, read.account, read.free)})${trained}`;
 };
 
 function toDbClient(row: {
@@ -293,6 +296,7 @@ async function readWithAi(
   strong: boolean,
   models: OcrModels,
   onModel: (model: string) => Promise<void>,
+  examples: readonly SlipFewShotExample[] = [],
 ): Promise<AiRead> {
   const allAccounts = await loadAccounts();
   if (allAccounts.length === 0) throw new BadImageError("ANTHROPIC_API_KEY / OLLAMA_API_KEY is not set");
@@ -334,6 +338,7 @@ async function readWithAi(
       },
       onAccountFailure: (account, error, failure) => pauseAccount(account, error, failure),
       models: usable,
+      examples,
     });
   } catch (error) {
     const failure = aiFailure(error);
@@ -394,8 +399,12 @@ async function ocrTicketImage(ticketId: string) {
       ocrEngine: true,
       ticket: {
         select: {
+          customerId: true,
+          senderId: true,
+          groupId: true,
           draw: {
             select: {
+              dealerId: true,
               dealer: {
                 select: {
                   ocrModel: true,
@@ -417,9 +426,21 @@ async function ocrTicketImage(ticketId: string) {
     const started = Date.now();
     const data = image.path ? await readTicketImage(image.path) : null;
     if (!data) throw new BadImageError(`image file missing: ${image.path ?? "(no path)"}`);
+    const examples = await loadFewShotExamples(prisma, {
+      dealerId: image.ticket.draw.dealerId,
+      customerId: image.ticket.customerId,
+      senderId: image.ticket.senderId,
+      groupId: image.ticket.groupId,
+      excludeTicketId: ticketId,
+    });
     // คนสั่งอ่านใหม่จากหน้าโพย (ocrEngine ตั้งไว้) = รุ่นอ่านซ้ำเลย
-    const read = await readWithAi(data, image.mimeType, image.ocrEngine !== null, models, (model) =>
-      markReader(ticketId, model),
+    const read = await readWithAi(
+      data,
+      image.mimeType,
+      image.ocrEngine !== null,
+      models,
+      (model) => markReader(ticketId, model),
+      examples,
     );
     const result = await applyOcr(prisma, ticketId, { text: read.text, ocr: read });
     attempts.delete(ticketId);

@@ -348,15 +348,26 @@ async function handleImage(
   }
 }
 
-/** ไฟล์รูปของโพยที่ถูกลบ/รวมไปแล้ว — ลบตอนบอทเริ่มและทุก IMAGE_SWEEP_MS */
+/** ไฟล์รูปของโพยที่ถูกลบ/รวมไปแล้ว — ลบตอนบอทเริ่มและทุก IMAGE_SWEEP_MS (ไม่ลบรูปที่ยังใช้เป็นตัวอย่างฝึก AI) */
 async function sweepImages() {
   const removed = await sweepTicketImages(async (paths) => {
-    // รูปต้นฉบับของรูปที่คนแก้แล้ว (originalPath) ยังใช้อยู่ — ย้อนกลับไปใช้ได้
-    const rows = await prisma.ticketImage.findMany({
-      where: { OR: [{ path: { in: paths } }, { originalPath: { in: paths } }] },
-      select: { path: true, originalPath: true },
-    });
-    return new Set(rows.flatMap((row) => [row.path, row.originalPath]).filter((path): path is string => !!path));
+    // รูปต้นฉบับของรูปที่คนแก้แล้ว (originalPath) และรูปตัวอย่างฝึก AI (ai_training_samples) ยังใช้อยู่
+    const [rows, trainingRows] = await Promise.all([
+      prisma.ticketImage.findMany({
+        where: { OR: [{ path: { in: paths } }, { originalPath: { in: paths } }] },
+        select: { path: true, originalPath: true },
+      }),
+      prisma.aiTrainingSample
+        .findMany({
+          where: { imagePath: { in: paths } },
+          select: { imagePath: true },
+        })
+        .catch(() => []),
+    ]);
+    return new Set([
+      ...rows.flatMap((row) => [row.path, row.originalPath]).filter((path): path is string => !!path),
+      ...trainingRows.map((row) => row.imagePath),
+    ]);
   });
   if (removed > 0) log(`ลบไฟล์รูปโพยที่ไม่มีโพยแล้ว ${removed} ไฟล์`);
 }

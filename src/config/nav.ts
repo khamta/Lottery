@@ -1,5 +1,6 @@
 import type { Route } from "next";
 import {
+  BrainCircuit,
   CalendarDays,
   ChartColumn,
   KeyRound,
@@ -51,6 +52,7 @@ export const navGroups: NavGroup[] = [
       { titleKey: "nav.customers", href: "/customers", icon: Contact },
       { titleKey: "nav.limits", href: "/limits", icon: ShieldAlert },
       { titleKey: "nav.readRules", href: "/read-rules", icon: ScanText },
+      { titleKey: "nav.aiTraining", href: "/ai-training" as Route, icon: BrainCircuit },
       { titleKey: "nav.whatsapp", href: "/whatsapp", icon: MessageCircle, roles: ["ADMIN"] },
       { titleKey: "nav.aiAccounts", href: "/ai-accounts", icon: KeyRound, roles: ["ADMIN"] },
       { titleKey: "nav.users", href: "/members", icon: Users, roles: ["ADMIN"] },
